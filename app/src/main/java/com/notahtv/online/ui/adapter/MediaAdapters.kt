@@ -51,7 +51,7 @@ class ChannelAdapter(
     private val onFocus: ((LiveStreamItem) -> Unit)? = null,
     private val onClick: (LiveStreamItem, Int) -> Unit
 ) : RecyclerView.Adapter<ChannelAdapter.VH>() {
-
+constructor(onClick: (LiveStreamItem, Int) -> Unit) : this(null, onClick)
     private var items: List<LiveStreamItem> = emptyList()
 
     fun submitList(newItems: List<LiveStreamItem>) {
