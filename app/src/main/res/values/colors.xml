@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="notah_bg">#0C0C0E</color>
+    <color name="notah_surface">#16161B</color>
+    <color name="notah_surface_elevated">#22222A</color>
+    <color name="notah_card_focused">#2A2420</color>
+
+    <color name="notah_orange">#FF6B1A</color>
+    <color name="notah_gold">#FFB800</color>
+    <color name="notah_magenta">#E84A7F</color>
+    <color name="notah_lime">#D4F06A</color>
+
+    <color name="notah_text_primary">#FFFFFF</color>
+    <color name="notah_text_secondary">#B4B4C2</color>
+    <color name="notah_text_muted">#747486</color>
+    <color name="notah_border">#2D2D38</color>
+    <color name="notah_error">#FF4D5E</color>
+    <color name="notah_success">#2EE59D</color>
+</resources>

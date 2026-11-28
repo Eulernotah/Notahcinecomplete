@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NOTAH CINE TV</string>
+    <string name="login_subtitle">Digite seu usuário e senha para acessar</string>
+    <string name="hint_username">Usuário</string>
+    <string name="hint_password">Senha</string>
+    <string name="btn_login">ENTRAR</string>
+    <string name="menu_live_tv">TV AO VIVO</string>
+    <string name="menu_live_tv_desc">Canais abertos, esportes, filmes e 24h</string>
+    <string name="menu_movies">FILMES</string>
+    <string name="menu_movies_desc">Catálogo completo sob demanda</string>
+    <string name="menu_series">SÉRIES</string>
+    <string name="menu_series_desc">Temporadas e episódios atualizados</string>
+    <string name="btn_logout">Sair</string>
+    <string name="btn_back">Voltar</string>
+    <string name="search_hint">Buscar por nome...</string>
+    <string name="loading">Carregando...</string>
+    <string name="all_categories">Todos</string>
+</resources>

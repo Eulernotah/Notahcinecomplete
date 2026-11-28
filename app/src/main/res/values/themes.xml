@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NotahTVOnline" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/notah_bg</item>
+        <item name="colorPrimary">@color/notah_orange</item>
+        <item name="colorPrimaryVariant">@color/notah_magenta</item>
+        <item name="colorOnPrimary">@color/notah_text_primary</item>
+        <item name="colorSecondary">@color/notah_gold</item>
+        <item name="android:statusBarColor">@color/notah_bg</item>
+        <item name="android:navigationBarColor">@color/notah_bg</item>
+        <item name="android:textColorPrimary">@color/notah_text_primary</item>
+        <item name="android:textColorSecondary">@color/notah_text_secondary</item>
+    </style>
+</resources>
