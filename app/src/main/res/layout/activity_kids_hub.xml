@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_ibo_aurora"
+    android:orientation="vertical"
+    android:padding="18dp">
+
+    <!-- Topo Área Kids -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="12dp">
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnBack"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_glass_pill"
+            android:focusable="true"
+            android:paddingHorizontal="14dp"
+            android:text="@string/btn_back"
+            android:textAllCaps="false"
+            android:textColor="@color/notah_text_primary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:text="ÁREA KIDS"
+            android:textColor="@color/notah_lime"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnKidsLive"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="16dp"
+            android:background="@drawable/bg_focusable_button"
+            android:focusable="true"
+            android:paddingHorizontal="14dp"
+            android:text="CANAIS &amp; 24H"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnKidsMovies"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_glass_pill"
+            android:focusable="true"
+            android:paddingHorizontal="14dp"
+            android:text="FILMES"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnKidsSeries"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_glass_pill"
+            android:focusable="true"
+            android:paddingHorizontal="14dp"
+            android:text="DESENHOS &amp; SÉRIES"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etSearch"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_focusable_input"
+            android:focusable="true"
+            android:hint="@string/search_hint"
+            android:inputType="text"
+            android:paddingHorizontal="12dp"
+            android:singleLine="true"
+            android:textColor="@color/notah_text_primary"
+            android:textColorHint="@color/notah_text_muted"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/progressBar"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="@color/notah_orange"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tvEmpty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:padding="28dp"
+        android:text="Nenhum conteúdo infantil encontrado nesta aba."
+        android:textColor="@color/notah_text_secondary"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <!-- Lista de Canais Infantis & 24h -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvKidsChannels"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false" />
+
+    <!-- Grade de Filmes e Desenhos/Séries Infantis -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvKidsGrid"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:visibility="gone" />
+
+</LinearLayout>
