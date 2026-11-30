@@ -1,5 +1,6 @@
 package com.notahtv.online.ui
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
@@ -8,6 +9,7 @@ import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.notahtv.online.R
 import com.notahtv.online.data.SessionManager
@@ -84,11 +86,14 @@ class LiveTvActivity : AppCompatActivity() {
             }
         )
 
-        binding.rvCategories.layoutManager = LinearLayoutManager(this)
+        // LayoutManager travado na vertical para o foco NUNCA fugir para as pastas ao descer os canais
+        binding.rvCategories.layoutManager = TvVerticalLayoutManager(this, binding.rvCategories)
         binding.rvCategories.adapter = categoryAdapter
+        binding.rvCategories.itemAnimator = null
 
-        binding.rvChannels.layoutManager = LinearLayoutManager(this)
+        binding.rvChannels.layoutManager = TvVerticalLayoutManager(this, binding.rvChannels)
         binding.rvChannels.adapter = channelAdapter
+        binding.rvChannels.itemAnimator = null
 
         binding.etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -118,7 +123,7 @@ class LiveTvActivity : AppCompatActivity() {
 
         epgJob?.cancel()
         epgJob = lifecycleScope.launch {
-            delay(220) // Debounce leve para rolagem rápida pelo controle remoto
+            delay(220)
             val programs = XtreamApi.getShortEpg(dns, user, pass, channel.streamId)
             if (programs.isEmpty()) {
                 binding.tvEpgNowTitle.text = "Sem informações de EPG para este canal"
@@ -179,6 +184,7 @@ class LiveTvActivity : AppCompatActivity() {
             currentCategoryChannels = XtreamApi.getLiveStreams(dns, user, pass, categoryId)
             binding.progressBar.visibility = View.GONE
             applySearch()
+            binding.rvChannels.scrollToPosition(0)
             currentCategoryChannels.firstOrNull()?.let { loadEpgForChannel(it) }
         }
     }
@@ -191,6 +197,36 @@ class LiveTvActivity : AppCompatActivity() {
             currentCategoryChannels.filter { it.name.lowercase().contains(query) }
         }
         channelAdapter.submitList(filtered)
+    }
+
+    private class TvVerticalLayoutManager(
+        context: Context,
+        private val recyclerView: RecyclerView
+    ) : LinearLayoutManager(context) {
+        override fun onInterceptFocusSearch(focused: View, direction: Int): View? {
+            if (direction == View.FOCUS_DOWN || direction == View.FOCUS_UP) {
+                val itemView = findContainingItemView(focused) ?: return focused
+                val pos = getPosition(itemView)
+                if (pos == RecyclerView.NO_POSITION) return focused
+
+                val nextPos = if (direction == View.FOCUS_DOWN) pos + 1 else pos - 1
+                if (nextPos < 0 || nextPos >= itemCount) {
+                    return focused
+                }
+
+                val nextView = findViewByPosition(nextPos)
+                if (nextView != null) {
+                    return nextView
+                }
+
+                scrollToPosition(nextPos)
+                recyclerView.post {
+                    findViewByPosition(nextPos)?.requestFocus()
+                }
+                return focused
+            }
+            return super.onInterceptFocusSearch(focused, direction)
+        }
     }
 
     companion object {
