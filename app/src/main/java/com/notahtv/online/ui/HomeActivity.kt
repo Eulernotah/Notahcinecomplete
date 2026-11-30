@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -29,7 +30,9 @@ import com.notahtv.online.data.DeviceIdentity
 import com.notahtv.online.data.M3uParser
 import com.notahtv.online.data.PanelApi
 import com.notahtv.online.data.RemotePlaylist
+import com.notahtv.online.data.SavedMovieItem
 import com.notahtv.online.data.SessionManager
+import com.notahtv.online.data.UserLibraryManager
 import com.notahtv.online.data.WatchHistoryItem
 import com.notahtv.online.data.WatchHistoryManager
 import com.notahtv.online.data.XtreamApi
@@ -58,9 +61,17 @@ data class CineMediaItem(
     val plot: String? = null
 )
 
+private data class HomeVodExtraInfo(
+    val plot: String = "",
+    val rating: String = "",
+    val genre: String = "",
+    val year: String = "",
+    val duration: String = ""
+)
+
 private data class RemoteHomeSection(
     val title: String,
-    val type: String, // "filmes" ou "series"
+    val type: String,
     val keywords: List<String>
 )
 
@@ -118,7 +129,7 @@ class HomeActivity : AppCompatActivity() {
     private var remoteConfig: RemoteHomeConfig = RemoteHomeConfig()
     private var dynamicSectionsContainer: LinearLayout? = null
     private var continueFilterBar: LinearLayout? = null
-    private var activeContinueTab: String = "todos" // "todos", "canais", "filmes", "series"
+    private var activeContinueTab: String = "todos"
     private var fullContinueHistory: List<WatchHistoryItem> = emptyList()
 
     private var heroPool: List<CineMediaItem> = emptyList()
@@ -299,9 +310,6 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Prepara os containers dinâmicos sem precisar alterar o XML do layout.
-     */
     private fun ensureDynamicContainers() {
         val mainContainer = binding.scrollHome.getChildAt(0) as? ViewGroup
         if (mainContainer != null && dynamicSectionsContainer == null) {
@@ -386,12 +394,12 @@ class HomeActivity : AppCompatActivity() {
             bar.visibility = View.VISIBLE
             bar.removeAllViews()
             val tabs = listOf(
-                Triple("todos", "Todos (${fullContinueHistory.size})", fullContinueHistory),
-                Triple("canais", "Canais (${canais.size})", canais),
-                Triple("filmes", "Filmes (${filmes.size})", filmes),
-                Triple("series", "Séries (${series.size})", series)
+                Pair("todos", "Todos (${fullContinueHistory.size})"),
+                Pair("canais", "Canais (${canais.size})"),
+                Pair("filmes", "Filmes (${filmes.size})"),
+                Pair("series", "Séries (${series.size})")
             )
-            tabs.forEach { (key, label, subset) ->
+            tabs.forEach { (key, label) ->
                 val pill = createFilterPill(label, activeContinueTab == key) {
                     activeContinueTab = key
                     refreshContinueWatchingRow()
@@ -656,7 +664,6 @@ class HomeActivity : AppCompatActivity() {
             heroOffset = 0
             renderDualHero()
 
-            // Carrega fileiras temáticas dinâmicas definidas no config.json
             dynamicSectionsContainer?.removeAllViews()
             for (sec in remoteConfig.sections) {
                 val normKws = sec.keywords.map { normalize(it) }
@@ -783,9 +790,6 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun openMedia(item: CineMediaItem) {
-        val dns = session.getDns().orEmpty()
-        val user = session.getUsername().orEmpty()
-        val pass = session.getPassword().orEmpty()
         if (item.isSeries) {
             startActivity(Intent(this, SeriesDetailActivity::class.java).apply {
                 putExtra(SeriesDetailActivity.EXTRA_SERIES_ID, item.id)
@@ -794,13 +798,212 @@ class HomeActivity : AppCompatActivity() {
                 putExtra(SeriesDetailActivity.EXTRA_SERIES_PLOT, item.plot)
             })
         } else {
-            val url = XtreamApi.buildVodStreamUrl(dns, user, pass, item.id, item.extension)
-            startActivity(Intent(this, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, url)
-                putExtra(PlayerActivity.EXTRA_TITLE, item.title)
-                putExtra(PlayerActivity.EXTRA_POSTER, item.imageUrl)
-                putExtra(PlayerActivity.EXTRA_IS_LIVE, false)
-            })
+            showHomeMovieDetailDialog(item)
+        }
+    }
+
+    private fun showHomeMovieDetailDialog(item: CineMediaItem) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setBackgroundColor(Color.parseColor("#0F172A"))
+        }
+
+        val posterView = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(135), dp(200)).apply {
+                marginEnd = dp(16)
+            }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        Glide.with(this)
+            .load(item.imageUrl)
+            .placeholder(R.drawable.logo_notah)
+            .error(R.drawable.logo_notah)
+            .centerCrop()
+            .into(posterView)
+
+        val rightCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val tvTitle = TextView(this).apply {
+            text = item.title
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        val tvMeta = TextView(this).apply {
+            text = "Carregando nota IMDb e detalhes..."
+            setTextColor(Color.parseColor("#FACC15"))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(8))
+        }
+
+        val plotScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(92)
+            ).apply { bottomMargin = dp(12) }
+        }
+        val tvPlot = TextView(this).apply {
+            text = "Buscando sinopse..."
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 13.5f
+        }
+        plotScroll.addView(tvPlot)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
+
+        var dialogRef: AlertDialog? = null
+
+        val btnPlay = createMovieActionButton("▶ Assistir Agora", "#E50914", Color.WHITE) {
+            dialogRef?.dismiss()
+            playMovieDirect(item)
+        }
+
+        var isFav = UserLibraryManager.isMovieFavorite(this, item.id)
+        val btnFav = createMovieActionButton(
+            if (isFav) "★ Nos Favoritos" else "⭐ Favoritar",
+            if (isFav) "#EAB308" else "#1E293B",
+            if (isFav) Color.parseColor("#0F172A") else Color.WHITE
+        ) {}
+
+        btnFav.setOnClickListener {
+            isFav = UserLibraryManager.toggleFavoriteMovie(
+                this,
+                SavedMovieItem(item.id, item.title, item.imageUrl, item.extension)
+            )
+            btnFav.text = if (isFav) "★ Nos Favoritos" else "⭐ Favoritar"
+            btnFav.background = makeActionPillBg(if (isFav) "#EAB308" else "#1E293B")
+            btnFav.setTextColor(if (isFav) Color.parseColor("#0F172A") else Color.WHITE)
+            Toast.makeText(
+                this,
+                if (isFav) "Filme adicionado aos Favoritos!" else "Filme removido dos Favoritos.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        btnRow.addView(btnPlay)
+        btnRow.addView(btnFav)
+
+        rightCol.addView(tvTitle)
+        rightCol.addView(tvMeta)
+        rightCol.addView(plotScroll)
+        rightCol.addView(btnRow)
+
+        root.addView(posterView)
+        root.addView(rightCol)
+
+        dialogRef = AlertDialog.Builder(this)
+            .setView(root)
+            .setCancelable(true)
+            .create()
+
+        dialogRef.show()
+        btnPlay.requestFocus()
+
+        lifecycleScope.launch {
+            val info = fetchHomeVodExtraInfo(item.id)
+            val metaParts = mutableListOf<String>()
+            if (info.rating.isNotBlank()) metaParts.add("★ IMDb ${info.rating}")
+            if (info.year.isNotBlank()) metaParts.add(info.year)
+            if (info.duration.isNotBlank()) metaParts.add(info.duration)
+            if (info.genre.isNotBlank()) metaParts.add(info.genre)
+
+            tvMeta.text = if (metaParts.isNotEmpty()) metaParts.joinToString("  •  ") else "Filme sob demanda"
+            tvPlot.text = info.plot.ifBlank { "Sinopse não informada pelo servidor para este título." }
+        }
+    }
+
+    private fun playMovieDirect(item: CineMediaItem) {
+        UserLibraryManager.addRecentMovie(
+            this,
+            SavedMovieItem(item.id, item.title, item.imageUrl, item.extension)
+        )
+        val dns = session.getDns().orEmpty()
+        val user = session.getUsername().orEmpty()
+        val pass = session.getPassword().orEmpty()
+        val url = XtreamApi.buildVodStreamUrl(dns, user, pass, item.id, item.extension)
+        startActivity(Intent(this, PlayerActivity::class.java).apply {
+            putExtra(PlayerActivity.EXTRA_URL, url)
+            putExtra(PlayerActivity.EXTRA_TITLE, item.title)
+            putExtra(PlayerActivity.EXTRA_POSTER, item.imageUrl)
+            putExtra(PlayerActivity.EXTRA_IS_LIVE, false)
+        })
+    }
+
+    private fun optCleanString(obj: JSONObject, vararg keys: String): String {
+        for (k in keys) {
+            if (!obj.isNull(k)) {
+                val v = obj.optString(k, "").trim()
+                if (v.isNotBlank() && !v.equals("null", ignoreCase = true) && v != "0" && v != "N/A") {
+                    return v
+                }
+            }
+        }
+        return ""
+    }
+
+    private suspend fun fetchHomeVodExtraInfo(vodId: Int): HomeVodExtraInfo = withContext(Dispatchers.IO) {
+        val dns = session.getDns().orEmpty().trimEnd('/')
+        val user = session.getUsername().orEmpty()
+        val pass = session.getPassword().orEmpty()
+        if (dns.isBlank() || user.isBlank()) return@withContext HomeVodExtraInfo()
+
+        try {
+            val url = URL("$dns/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=$vodId")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                requestMethod = "GET"
+            }
+            if (conn.responseCode in 200..299) {
+                val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                conn.disconnect()
+                val info = JSONObject(raw).optJSONObject("info") ?: JSONObject()
+                val plot = optCleanString(info, "plot", "description")
+                val rating = optCleanString(info, "rating", "rating_5based")
+                val genre = optCleanString(info, "genre")
+                val release = optCleanString(info, "releasedate", "releaseDate", "year")
+                val year = if (release.length >= 4) release.substring(0, 4) else release
+                val duration = optCleanString(info, "duration")
+                HomeVodExtraInfo(plot, rating, genre, year, duration)
+            } else {
+                conn.disconnect()
+                HomeVodExtraInfo()
+            }
+        } catch (_: Exception) {
+            HomeVodExtraInfo()
+        }
+    }
+
+    private fun makeActionPillBg(hexColor: String): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = dp(10).toFloat()
+        setColor(Color.parseColor(hexColor))
+        setStroke(dp(1), Color.parseColor("#64748B"))
+    }
+
+    private fun createMovieActionButton(label: String, bgHex: String, textColor: Int, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextColor(textColor)
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            background = makeActionPillBg(bgHex)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            isFocusable = true
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10) }
+            setOnClickListener { onClick() }
         }
     }
 

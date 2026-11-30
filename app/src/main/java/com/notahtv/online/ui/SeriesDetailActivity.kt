@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -49,6 +50,9 @@ class SeriesDetailActivity : AppCompatActivity() {
     private var favButton: TextView? = null
     private var infoMetaView: TextView? = null
     private var infoPlotView: TextView? = null
+    private var seasonSelectorBtn: TextView? = null
+
+        private var seasonEntries: List<Pair<String, () -> Unit>> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,7 +83,7 @@ class SeriesDetailActivity : AppCompatActivity() {
             .into(binding.ivCover)
 
         attachFavoriteButtonInHeader()
-        attachSynopsisCardAboveEpisodes()
+        attachSynopsisAndSeasonBarAboveEpisodes()
 
         episodeAdapter = EpisodeAdapter { ep ->
             UserLibraryManager.addRecentSeries(
@@ -106,9 +110,6 @@ class SeriesDetailActivity : AppCompatActivity() {
         loadEpisodes(seriesId)
     }
 
-    /**
-     * Adiciona o botão Favoritar na própria barra superior (sempre visível no celular e na TV).
-     */
     private fun attachFavoriteButtonInHeader() {
         val headerBar = binding.tvSeriesTitle.parent as? LinearLayout ?: return
         val btn = TextView(this).apply {
@@ -141,11 +142,9 @@ class SeriesDetailActivity : AppCompatActivity() {
         headerBar.addView(btn)
     }
 
-    /**
-     * Exibe um card compacto com Nota IMDb, gênero e sinopse logo acima dos episódios.
-     */
-    private fun attachSynopsisCardAboveEpisodes() {
+    private fun attachSynopsisAndSeasonBarAboveEpisodes() {
         val rightContainer = binding.rvEpisodes.parent as? LinearLayout ?: return
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -158,7 +157,7 @@ class SeriesDetailActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(8)
             }
         }
 
@@ -186,8 +185,52 @@ class SeriesDetailActivity : AppCompatActivity() {
         card.addView(tvMeta)
         card.addView(tvSinopse)
 
-        val rvIndex = rightContainer.indexOfChild(binding.rvEpisodes)
-        rightContainer.addView(card, rvIndex.coerceAtLeast(0))
+        // Menu suspenso de Temporadas (aparece automaticamente quando há mais de 1 temporada)
+        val seasonBtn = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            isFocusable = true
+            isClickable = true
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#1E293B"))
+                setStroke(dp(1), Color.parseColor("#F59E0B"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            }
+            setOnClickListener { openSeasonPickerDialog() }
+        }
+        seasonSelectorBtn = seasonBtn
+
+        val rvIndex = rightContainer.indexOfChild(binding.rvEpisodes).coerceAtLeast(0)
+        rightContainer.addView(card, rvIndex)
+        rightContainer.addView(seasonBtn, rvIndex + 1)
+    }
+
+    private fun openSeasonPickerDialog() {
+        if (seasonEntries.isEmpty()) return
+        val labels = seasonEntries.map { it.first }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Selecionar Temporada")
+            .setItems(labels) { _, which ->
+                selectSeasonIndex(which)
+            }
+            .show()
+    }
+
+    private fun selectSeasonIndex(index: Int) {
+        if (index !in seasonEntries.indices) return
+        val (label, applyFn) = seasonEntries[index]
+        seasonSelectorBtn?.text = "📂 $label  ▾"
+        applyFn()
     }
 
     private fun updateFavoriteButtonStyle(isFav: Boolean) {
@@ -202,6 +245,18 @@ class SeriesDetailActivity : AppCompatActivity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun optCleanString(obj: JSONObject, vararg keys: String): String {
+        for (k in keys) {
+            if (!obj.isNull(k)) {
+                val v = obj.optString(k, "").trim()
+                if (v.isNotBlank() && !v.equals("null", ignoreCase = true) && v != "0" && v != "N/A") {
+                    return v
+                }
+            }
+        }
+        return ""
+    }
 
     private suspend fun fetchSeriesExtraMeta(seriesId: Int): SeriesExtraMeta = withContext(Dispatchers.IO) {
         val dns = session.getDns().orEmpty().trimEnd('/')
@@ -220,10 +275,10 @@ class SeriesDetailActivity : AppCompatActivity() {
                 val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 conn.disconnect()
                 val info = JSONObject(raw).optJSONObject("info") ?: JSONObject()
-                val plot = info.optString("plot").trim()
-                val rating = info.optString("rating").ifBlank { info.optString("rating_5based") }.trim()
-                val genre = info.optString("genre").trim()
-                val release = info.optString("releaseDate").ifBlank { info.optString("releasedate") }.trim()
+                val plot = optCleanString(info, "plot", "description")
+                val rating = optCleanString(info, "rating", "rating_5based")
+                val genre = optCleanString(info, "genre")
+                val release = optCleanString(info, "releaseDate", "releasedate", "year")
                 val year = if (release.length >= 4) release.substring(0, 4) else release
                 SeriesExtraMeta(plot, rating, genre, year)
             } else {
@@ -246,7 +301,8 @@ class SeriesDetailActivity : AppCompatActivity() {
             val extra = fetchSeriesExtraMeta(seriesId)
             binding.progressBar.visibility = View.GONE
 
-            val plotText = info?.info?.plot?.takeIf { it.isNotBlank() } ?: extra.plot
+            val plotText = info?.info?.plot?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                ?: extra.plot
             if (plotText.isNotBlank()) {
                 seriesPlot = plotText
                 binding.tvPlot.text = plotText
@@ -260,18 +316,33 @@ class SeriesDetailActivity : AppCompatActivity() {
             }
 
             val metaParts = mutableListOf<String>()
-            if (extra.rating.isNotBlank() && extra.rating != "0") metaParts.add("★ IMDb ${extra.rating}")
+            if (extra.rating.isNotBlank()) metaParts.add("★ IMDb ${extra.rating}")
             if (extra.year.isNotBlank()) metaParts.add(extra.year)
             if (extra.genre.isNotBlank()) metaParts.add(extra.genre)
             infoMetaView?.text = if (metaParts.isNotEmpty()) metaParts.joinToString("  •  ") else "Série completa"
 
-            val flatEpisodes = info?.episodes
+            val sortedMap = info?.episodes
                 ?.toSortedMap(compareBy { it.toIntOrNull() ?: 999 })
-                ?.values
-                ?.flatten()
-                ?: emptyList()
+                ?: emptyMap()
 
-            episodeAdapter.submitList(flatEpisodes)
+            seasonEntries = sortedMap.entries.map { (key, eps) ->
+                val label = "Temporada $key (${eps.size} episódios)"
+                label to {
+                    episodeAdapter.submitList(eps)
+                    binding.rvEpisodes.scrollToPosition(0)
+                }
+            }
+
+            if (seasonEntries.size > 1) {
+                seasonSelectorBtn?.visibility = View.VISIBLE
+                selectSeasonIndex(0)
+            } else if (seasonEntries.size == 1) {
+                seasonSelectorBtn?.visibility = View.GONE
+                seasonEntries[0].second.invoke()
+            } else {
+                seasonSelectorBtn?.visibility = View.GONE
+                episodeAdapter.submitList(emptyList())
+            }
         }
     }
 
