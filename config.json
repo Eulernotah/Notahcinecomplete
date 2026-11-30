@@ -12,6 +12,11 @@
       "tipo": "filmes",
       "palavras_chave": ["marvel", "vingadores", "homem-aranha", "batman", "superman", "liga da justica", "dc"]
     },
+     {
+      "titulo": "Ação mais assistidos",
+      "tipo": "filmes", "séries"
+      "palavras_chave": ["ação", "action"]
+    },
     {
       "titulo": "Comédias Mais Assistidas",
       "tipo": "filmes",
