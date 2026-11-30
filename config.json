@@ -20,7 +20,7 @@
   ],
   "popup": {
     "id": "aviso_01",
-    "ativo": false,
+    "ativo": true,
     "titulo": "Aviso NOTAH CINE TV",
     "mensagem": "Confira os novos Doramas e filmes da Marvel & DC na tela inicial!",
     "imagem_url": "",
