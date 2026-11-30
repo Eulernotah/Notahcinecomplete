@@ -1,12 +1,19 @@
 package com.notahtv.online.ui
 
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -30,8 +37,14 @@ import com.notahtv.online.data.model.LiveStreamItem
 import com.notahtv.online.databinding.ActivityHomeBinding
 import com.notahtv.online.databinding.ItemCineLiveBinding
 import com.notahtv.online.databinding.ItemRecentPosterBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,7 +58,53 @@ data class CineMediaItem(
     val plot: String? = null
 )
 
+private data class RemoteHomeSection(
+    val title: String,
+    val type: String, // "filmes" ou "series"
+    val keywords: List<String>
+)
+
+private data class RemotePopupConfig(
+    val id: String,
+    val active: Boolean,
+    val title: String,
+    val message: String,
+    val imageUrl: String,
+    val showOnce: Boolean
+)
+
+private data class RemoteHomeConfig(
+    val showFeaturedLive: Boolean = false,
+    val splitContinueWatching: Boolean = true,
+    val sections: List<RemoteHomeSection> = defaultRemoteSections(),
+    val popup: RemotePopupConfig? = null
+)
+
+private fun defaultRemoteSections(): List<RemoteHomeSection> = listOf(
+    RemoteHomeSection(
+        title = "Doramas Mais Assistidos",
+        type = "series",
+        keywords = listOf("dorama", "coreano", "k-drama", "asia")
+    ),
+    RemoteHomeSection(
+        title = "Marvel & DC Mais Assistidos",
+        type = "filmes",
+        keywords = listOf("marvel", "vingadores", "homem-aranha", "batman", "superman", "liga da justica", "dc", "deadpool", "thor")
+    ),
+    RemoteHomeSection(
+        title = "Comédias Mais Assistidas",
+        type = "filmes",
+        keywords = listOf("comedia", "comedy", "stand-up")
+    )
+)
+
 class HomeActivity : AppCompatActivity() {
+
+    companion object {
+        private const val REMOTE_CONFIG_URL =
+            "https://raw.githubusercontent.com/Eulernotah/Notahcinecomplete/main/config.json"
+        private const val PREFS_POPUP = "notah_remote_popup_prefs"
+    }
 
     private lateinit var binding: ActivityHomeBinding
     private lateinit var session: SessionManager
@@ -55,6 +114,12 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var seriesAdapter: PosterRowAdapter
     private lateinit var animeAdapter: PosterRowAdapter
     private lateinit var liveAdapter: LiveRowAdapter
+
+    private var remoteConfig: RemoteHomeConfig = RemoteHomeConfig()
+    private var dynamicSectionsContainer: LinearLayout? = null
+    private var continueFilterBar: LinearLayout? = null
+    private var activeContinueTab: String = "todos" // "todos", "canais", "filmes", "series"
+    private var fullContinueHistory: List<WatchHistoryItem> = emptyList()
 
     private var heroPool: List<CineMediaItem> = emptyList()
     private var heroOffset: Int = 0
@@ -119,9 +184,10 @@ class HomeActivity : AppCompatActivity() {
 
         setupRecyclerRows()
         setupNavigationClicks()
+        ensureDynamicContainers()
 
         binding.tabHome.requestFocus()
-        loadCinemaFeed()
+        loadRemoteConfigAndFeed()
     }
 
     override fun onResume() {
@@ -233,14 +299,271 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshContinueWatchingRow() {
-        val list = WatchHistoryManager.getHistory(this)
-        if (list.isEmpty()) {
-            binding.sectionContinue.visibility = View.GONE
-        } else {
-            binding.sectionContinue.visibility = View.VISIBLE
-            continueAdapter.submitList(list)
+    /**
+     * Prepara os containers dinâmicos sem precisar alterar o XML do layout.
+     */
+    private fun ensureDynamicContainers() {
+        val mainContainer = binding.scrollHome.getChildAt(0) as? ViewGroup
+        if (mainContainer != null && dynamicSectionsContainer == null) {
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            mainContainer.addView(container)
+            dynamicSectionsContainer = container
         }
+
+        val continueParent = binding.rvHomeContinue.parent as? LinearLayout
+        if (continueParent != null && continueFilterBar == null) {
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(4), dp(4), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val rvIndex = continueParent.indexOfChild(binding.rvHomeContinue)
+            continueParent.addView(bar, rvIndex.coerceAtLeast(0))
+            continueFilterBar = bar
+        }
+    }
+
+    private fun setFeaturedLiveVisible(visible: Boolean) {
+        val vis = if (visible) View.VISIBLE else View.GONE
+        val mainContainer = binding.scrollHome.getChildAt(0) as? ViewGroup
+        val liveParent = binding.rvHomeLive.parent as? ViewGroup
+        if (liveParent != null && liveParent != mainContainer) {
+            liveParent.visibility = vis
+        } else {
+            binding.rvHomeLive.visibility = vis
+            if (mainContainer != null) {
+                val idx = mainContainer.indexOfChild(binding.rvHomeLive)
+                if (idx > 0) {
+                    val prev = mainContainer.getChildAt(idx - 1)
+                    if (prev is TextView) prev.visibility = vis
+                }
+            }
+        }
+    }
+
+    private fun isSeriesHistoryItem(item: WatchHistoryItem): Boolean {
+        if (item.isLive) return false
+        val u = item.url.lowercase()
+        val t = item.title.lowercase()
+        return u.contains("/series/") ||
+            t.contains("temporada") ||
+            t.contains("episódio") ||
+            t.contains("episodio") ||
+            Regex("\\bs\\d{1,2}e\\d{1,2}\\b").containsMatchIn(t) ||
+            Regex("\\bt\\d{1,2}\\s*e\\d{1,2}\\b").containsMatchIn(t)
+    }
+
+    private fun refreshContinueWatchingRow() {
+        fullContinueHistory = WatchHistoryManager.getHistory(this)
+        if (fullContinueHistory.isEmpty()) {
+            binding.sectionContinue.visibility = View.GONE
+            return
+        }
+        binding.sectionContinue.visibility = View.VISIBLE
+
+        if (!remoteConfig.splitContinueWatching) {
+            continueFilterBar?.visibility = View.GONE
+            continueAdapter.submitList(fullContinueHistory)
+            return
+        }
+
+        val canais = fullContinueHistory.filter { it.isLive || it.url.lowercase().contains("/live/") }
+        val series = fullContinueHistory.filter { !it.isLive && !it.url.lowercase().contains("/live/") && isSeriesHistoryItem(it) }
+        val filmes = fullContinueHistory.filter { !it.isLive && !it.url.lowercase().contains("/live/") && !isSeriesHistoryItem(it) }
+
+        val bar = continueFilterBar
+        if (bar != null) {
+            bar.visibility = View.VISIBLE
+            bar.removeAllViews()
+            val tabs = listOf(
+                Triple("todos", "Todos (${fullContinueHistory.size})", fullContinueHistory),
+                Triple("canais", "Canais (${canais.size})", canais),
+                Triple("filmes", "Filmes (${filmes.size})", filmes),
+                Triple("series", "Séries (${series.size})", series)
+            )
+            tabs.forEach { (key, label, subset) ->
+                val pill = createFilterPill(label, activeContinueTab == key) {
+                    activeContinueTab = key
+                    refreshContinueWatchingRow()
+                }
+                bar.addView(pill)
+            }
+        }
+
+        val filtered = when (activeContinueTab) {
+            "canais" -> canais
+            "filmes" -> filmes
+            "series" -> series
+            else -> fullContinueHistory
+        }
+        continueAdapter.submitList(if (filtered.isNotEmpty()) filtered else fullContinueHistory)
+    }
+
+    private fun createFilterPill(text: String, selected: Boolean, onClick: () -> Unit): TextView {
+        val bg = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(if (selected) Color.parseColor("#E50914") else Color.parseColor("#2A3347"))
+            setStroke(dp(1), if (selected) Color.WHITE else Color.parseColor("#475569"))
+        }
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            background = bg
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            isFocusable = true
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun loadRemoteConfigAndFeed() {
+        lifecycleScope.launch {
+            remoteConfig = fetchRemoteConfig()
+            setFeaturedLiveVisible(remoteConfig.showFeaturedLive)
+            refreshContinueWatchingRow()
+            maybeShowRemotePopup(remoteConfig.popup)
+            loadCinemaFeed()
+        }
+    }
+
+    private suspend fun fetchRemoteConfig(): RemoteHomeConfig = withContext(Dispatchers.IO) {
+        try {
+            val url = URL("$REMOTE_CONFIG_URL?t=${System.currentTimeMillis()}")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                requestMethod = "GET"
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            if (conn.responseCode in 200..299) {
+                val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                conn.disconnect()
+                parseRemoteConfig(raw)
+            } else {
+                conn.disconnect()
+                RemoteHomeConfig()
+            }
+        } catch (_: Exception) {
+            RemoteHomeConfig()
+        }
+    }
+
+    private fun parseRemoteConfig(raw: String): RemoteHomeConfig {
+        val obj = JSONObject(raw)
+        val showLive = obj.optBoolean("mostrar_tv_destaque", false)
+        val splitContinue = obj.optBoolean("continuar_assistindo_dividido", true)
+
+        val sections = mutableListOf<RemoteHomeSection>()
+        val arr = obj.optJSONArray("secoes_home")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val title = item.optString("titulo").trim()
+                val type = item.optString("tipo", "filmes").trim().lowercase()
+                val kwArr = item.optJSONArray("palavras_chave")
+                val kws = mutableListOf<String>()
+                if (kwArr != null) {
+                    for (j in 0 until kwArr.length()) {
+                        val kw = kwArr.optString(j).trim()
+                        if (kw.isNotBlank()) kws.add(kw)
+                    }
+                }
+                if (title.isNotBlank() && kws.isNotEmpty()) {
+                    sections.add(RemoteHomeSection(title, type, kws))
+                }
+            }
+        }
+
+        val popupObj = obj.optJSONObject("popup")
+        val popup = popupObj?.let {
+            RemotePopupConfig(
+                id = it.optString("id", "aviso_01"),
+                active = it.optBoolean("ativo", false),
+                title = it.optString("titulo", "Aviso NOTAH CINE TV"),
+                message = it.optString("mensagem", ""),
+                imageUrl = it.optString("imagem_url", "").trim(),
+                showOnce = it.optBoolean("mostrar_uma_vez", true)
+            )
+        }
+
+        return RemoteHomeConfig(
+            showFeaturedLive = showLive,
+            splitContinueWatching = splitContinue,
+            sections = if (sections.isNotEmpty()) sections else defaultRemoteSections(),
+            popup = popup
+        )
+    }
+
+    private fun maybeShowRemotePopup(popup: RemotePopupConfig?) {
+        if (popup == null || !popup.active) return
+        if (popup.message.isBlank() && popup.imageUrl.isBlank()) return
+
+        val prefs = getSharedPreferences(PREFS_POPUP, MODE_PRIVATE)
+        val lastSeenId = prefs.getString("last_popup_id", "")
+        if (popup.showOnce && lastSeenId == popup.id) return
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(12))
+            setBackgroundColor(Color.parseColor("#111827"))
+        }
+
+        if (popup.imageUrl.isNotBlank()) {
+            val iv = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(200)
+                ).apply { bottomMargin = dp(12) }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            Glide.with(this).load(popup.imageUrl).into(iv)
+            container.addView(iv)
+        }
+
+        if (popup.message.isNotBlank()) {
+            val tv = TextView(this).apply {
+                text = popup.message
+                setTextColor(Color.parseColor("#E5E7EB"))
+                textSize = 15f
+            }
+            container.addView(tv)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(popup.title)
+            .setView(container)
+            .setCancelable(true)
+            .setPositiveButton("Entendi") { dialog, _ ->
+                prefs.edit().putString("last_popup_id", popup.id).apply()
+                dialog.dismiss()
+            }
+            .setOnCancelListener {
+                prefs.edit().putString("last_popup_id", popup.id).apply()
+            }
+            .show()
+    }
+
+    private fun normalize(text: String): String {
+        val decomposed = Normalizer.normalize(text.lowercase(Locale("pt", "BR")), Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
     }
 
     private fun loadCinemaFeed() {
@@ -252,33 +575,39 @@ class HomeActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val vodCatsDef = async { XtreamApi.getVodCategories(dns, user, pass) }
             val seriesCatsDef = async { XtreamApi.getSeriesCategories(dns, user, pass) }
-            val liveCatsDef = async { XtreamApi.getLiveCategories(dns, user, pass) }
+            val liveCatsDef = if (remoteConfig.showFeaturedLive) {
+                async { XtreamApi.getLiveCategories(dns, user, pass) }
+            } else null
 
             val vodCats = vodCatsDef.await()
             val seriesCats = seriesCatsDef.await()
-            val liveCats = liveCatsDef.await()
+            val liveCats = liveCatsDef?.await() ?: emptyList()
 
             val topVodCat = vodCats.firstOrNull {
-                val n = it.categoryName.lowercase()
-                n.contains("lanç") || n.contains("lanc") || n.contains("novidad") || n.contains("2026") || n.contains("2025")
+                val n = normalize(it.categoryName)
+                n.contains("lanc") || n.contains("novidad") || n.contains("2026") || n.contains("2025")
             } ?: vodCats.firstOrNull()
 
             val topSeriesCat = seriesCats.firstOrNull {
-                val n = it.categoryName.lowercase()
-                n.contains("lanç") || n.contains("lanc") || n.contains("netflix") || n.contains("novidad")
+                val n = normalize(it.categoryName)
+                n.contains("lanc") || n.contains("netflix") || n.contains("novidad")
             } ?: seriesCats.firstOrNull()
 
-            val animeCat = seriesCats.firstOrNull { it.categoryName.lowercase().contains("anime") }
+            val animeCat = seriesCats.firstOrNull { normalize(it.categoryName).contains("anime") }
 
-            val featuredLiveCat = liveCats.firstOrNull {
-                val n = it.categoryName.lowercase()
-                n.contains("abert") || n.contains("esport") || n.contains("filme") || n.contains("hd")
-            } ?: liveCats.firstOrNull()
+            val featuredLiveCat = if (remoteConfig.showFeaturedLive) {
+                liveCats.firstOrNull {
+                    val n = normalize(it.categoryName)
+                    n.contains("abert") || n.contains("esport") || n.contains("filme") || n.contains("hd")
+                } ?: liveCats.firstOrNull()
+            } else null
 
             val moviesDef = async { topVodCat?.let { XtreamApi.getVodStreams(dns, user, pass, it.categoryId) } ?: emptyList() }
             val seriesDef = async { topSeriesCat?.let { XtreamApi.getSeries(dns, user, pass, it.categoryId) } ?: emptyList() }
             val animeDef = async { animeCat?.let { XtreamApi.getSeries(dns, user, pass, it.categoryId) } ?: emptyList() }
-            val liveDef = async { featuredLiveCat?.let { XtreamApi.getLiveStreams(dns, user, pass, it.categoryId) } ?: emptyList() }
+            val liveDef = if (remoteConfig.showFeaturedLive) {
+                async { featuredLiveCat?.let { XtreamApi.getLiveStreams(dns, user, pass, it.categoryId) } ?: emptyList() }
+            } else null
 
             val topMovies = moviesDef.await()
                 .sortedByDescending { it.streamId }
@@ -295,18 +624,22 @@ class HomeActivity : AppCompatActivity() {
                 .take(12)
                 .map { CineMediaItem(it.seriesId, it.name, it.cover.orEmpty(), true, plot = it.plot) }
 
-            val topLive = liveDef.await().take(15)
-
             moviesAdapter.submitList(topMovies)
             seriesAdapter.submitList(topSeries)
-            liveAdapter.submitList(topLive)
+
+            if (remoteConfig.showFeaturedLive) {
+                val topLive = liveDef?.await()?.take(15) ?: emptyList()
+                liveAdapter.submitList(topLive)
+            } else {
+                liveAdapter.submitList(emptyList())
+                setFeaturedLiveVisible(false)
+            }
 
             if (topAnime.isNotEmpty()) {
                 binding.sectionAnime.visibility = View.VISIBLE
                 animeAdapter.submitList(topAnime)
             }
 
-            // Monta pool dos 2 banners widescreen intercalando filmes e séries
             val pool = ArrayList<CineMediaItem>()
             val mWithImg = topMovies.filter { it.imageUrl.isNotBlank() }
             val sWithImg = topSeries.filter { it.imageUrl.isNotBlank() }
@@ -318,8 +651,107 @@ class HomeActivity : AppCompatActivity() {
             heroPool = pool
             heroOffset = 0
             renderDualHero()
+
+            // Carrega fileiras temáticas dinâmicas definidas no config.json
+            dynamicSectionsContainer?.removeAllViews()
+            for (sec in remoteConfig.sections) {
+                val normKws = sec.keywords.map { normalize(it) }
+                val items: List<CineMediaItem> = if (sec.type == "series") {
+                    val matchedCats = seriesCats.filter { cat ->
+                        val cn = normalize(cat.categoryName)
+                        normKws.any { cn.contains(it) }
+                    }.take(2)
+
+                    val collected = mutableListOf<CineMediaItem>()
+                    for (c in matchedCats) {
+                        val list = XtreamApi.getSeries(dns, user, pass, c.categoryId)
+                        collected.addAll(list.map {
+                            CineMediaItem(it.seriesId, it.name, it.cover.orEmpty(), true, plot = it.plot)
+                        })
+                    }
+                    if (collected.isEmpty()) {
+                        collected.addAll(topSeries.filter { m ->
+                            val tn = normalize(m.title)
+                            normKws.any { tn.contains(it) }
+                        })
+                    }
+                    collected.distinctBy { it.id }.sortedByDescending { it.id }.take(15)
+                } else {
+                    val matchedCats = vodCats.filter { cat ->
+                        val cn = normalize(cat.categoryName)
+                        normKws.any { cn.contains(it) }
+                    }.take(3)
+
+                    val collected = mutableListOf<CineMediaItem>()
+                    for (c in matchedCats) {
+                        val list = XtreamApi.getVodStreams(dns, user, pass, c.categoryId)
+                        collected.addAll(list.map {
+                            CineMediaItem(it.streamId, it.name, it.streamIcon.orEmpty(), false, it.containerExtension)
+                        })
+                    }
+                    if (collected.isEmpty()) {
+                        val searchCats = vodCats.filter { cat ->
+                            val cn = normalize(cat.categoryName)
+                            cn.contains("acao") || cn.contains("heroi") || cn.contains("lanc") || cn.contains("ficc")
+                        }.take(2)
+                        for (c in searchCats) {
+                            val list = XtreamApi.getVodStreams(dns, user, pass, c.categoryId)
+                            collected.addAll(
+                                list.filter { m ->
+                                    val tn = normalize(m.name)
+                                    normKws.any { tn.contains(it) }
+                                }.map {
+                                    CineMediaItem(it.streamId, it.name, it.streamIcon.orEmpty(), false, it.containerExtension)
+                                }
+                            )
+                        }
+                    }
+                    collected.distinctBy { it.id }.sortedByDescending { it.id }.take(15)
+                }
+
+                if (items.isNotEmpty()) {
+                    addDynamicSectionRow(sec.title, items)
+                }
+            }
         }
     }
+
+    private fun addDynamicSectionRow(title: String, items: List<CineMediaItem>) {
+        val container = dynamicSectionsContainer ?: return
+        val sectionLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(14), 0, dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val header = TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
+
+        val rv = RecyclerView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            clipToPadding = false
+            setPadding(dp(8), 0, dp(8), 0)
+            layoutManager = LinearLayoutManager(this@HomeActivity, LinearLayoutManager.HORIZONTAL, false)
+            adapter = PosterRowAdapter { openMedia(it) }.also { it.submitList(items) }
+        }
+
+        sectionLayout.addView(header)
+        sectionLayout.addView(rv)
+        container.addView(sectionLayout)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun renderDualHero() {
         if (heroPool.isEmpty()) return
