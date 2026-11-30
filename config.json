@@ -1,0 +1,29 @@
+{
+  "mostrar_tv_destaque": false,
+  "continuar_assistindo_dividido": true,
+  "secoes_home": [
+    {
+      "titulo": "Doramas Mais Assistidos",
+      "tipo": "series",
+      "palavras_chave": ["dorama", "coreano", "k-drama", "asia"]
+    },
+    {
+      "titulo": "Marvel & DC Mais Assistidos",
+      "tipo": "filmes",
+      "palavras_chave": ["marvel", "vingadores", "homem-aranha", "batman", "superman", "liga da justica", "dc"]
+    },
+    {
+      "titulo": "Comédias Mais Assistidas",
+      "tipo": "filmes",
+      "palavras_chave": ["comédia", "comedia", "comedy"]
+    }
+  ],
+  "popup": {
+    "id": "aviso_01",
+    "ativo": false,
+    "titulo": "Aviso NOTAH CINE TV",
+    "mensagem": "Confira os novos Doramas e filmes da Marvel & DC na tela inicial!",
+    "imagem_url": "",
+    "mostrar_uma_vez": true
+  }
+}
