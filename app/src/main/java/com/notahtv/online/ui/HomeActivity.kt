@@ -575,13 +575,13 @@ class HomeActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val vodCatsDef = async { XtreamApi.getVodCategories(dns, user, pass) }
             val seriesCatsDef = async { XtreamApi.getSeriesCategories(dns, user, pass) }
-            val liveCatsDef = if (remoteConfig.showFeaturedLive) {
-                async { XtreamApi.getLiveCategories(dns, user, pass) }
-            } else null
+            val liveCatsDef = async {
+                if (remoteConfig.showFeaturedLive) XtreamApi.getLiveCategories(dns, user, pass) else emptyList()
+            }
 
             val vodCats = vodCatsDef.await()
             val seriesCats = seriesCatsDef.await()
-            val liveCats = liveCatsDef?.await() ?: emptyList()
+            val liveCats = liveCatsDef.await()
 
             val topVodCat = vodCats.firstOrNull {
                 val n = normalize(it.categoryName)
@@ -605,9 +605,13 @@ class HomeActivity : AppCompatActivity() {
             val moviesDef = async { topVodCat?.let { XtreamApi.getVodStreams(dns, user, pass, it.categoryId) } ?: emptyList() }
             val seriesDef = async { topSeriesCat?.let { XtreamApi.getSeries(dns, user, pass, it.categoryId) } ?: emptyList() }
             val animeDef = async { animeCat?.let { XtreamApi.getSeries(dns, user, pass, it.categoryId) } ?: emptyList() }
-            val liveDef = if (remoteConfig.showFeaturedLive) {
-                async { featuredLiveCat?.let { XtreamApi.getLiveStreams(dns, user, pass, it.categoryId) } ?: emptyList() }
-            } else null
+            val liveDef = async {
+                if (remoteConfig.showFeaturedLive) {
+                    featuredLiveCat?.let { XtreamApi.getLiveStreams(dns, user, pass, it.categoryId) } ?: emptyList()
+                } else {
+                    emptyList()
+                }
+            }
 
             val topMovies = moviesDef.await()
                 .sortedByDescending { it.streamId }
@@ -628,7 +632,7 @@ class HomeActivity : AppCompatActivity() {
             seriesAdapter.submitList(topSeries)
 
             if (remoteConfig.showFeaturedLive) {
-                val topLive = liveDef?.await()?.take(15) ?: emptyList()
+                val topLive = liveDef.await().take(15)
                 liveAdapter.submitList(topLive)
             } else {
                 liveAdapter.submitList(emptyList())
