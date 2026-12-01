@@ -109,6 +109,7 @@ class LoginActivity : AppCompatActivity() {
     ) {
         val user = (userOverride ?: binding.etUsername.text.toString()).trim()
         val pass = (passOverride ?: binding.etPassword.text.toString()).trim()
+        val cleanDns = normalizeDns(preferredDns)
 
         if (user.isEmpty() || pass.isEmpty()) {
             showError("Informe usuário e senha para continuar.")
@@ -119,7 +120,7 @@ class LoginActivity : AppCompatActivity() {
         binding.tvError.visibility = View.GONE
 
         lifecycleScope.launch {
-            val result = XtreamApi.loginWithFailover(user, pass, preferredDns)
+            val result = XtreamApi.loginWithFailover(user, pass, cleanDns)
             setLoading(false)
 
             if (result.success) {
@@ -140,6 +141,18 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    private fun normalizeDns(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        return if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+    }
+
     private fun syncByMac() {
         setLoading(true)
         binding.tvError.visibility = View.GONE
@@ -149,13 +162,13 @@ class LoginActivity : AppCompatActivity() {
             setLoading(false)
 
             if (!resp.ok) {
-                showError(resp.error ?: "Erro ao consultar MAC no painel.")
+                showError(resp.error ?: "Erro ao conectar pelo MAC. Tente novamente.")
                 return@launch
             }
 
             val playlists = resp.playlists
             if (playlists.isEmpty()) {
-                showError("Nenhuma lista cadastrada para o MAC $deviceMac no painel.")
+                showError("Nenhuma lista ativa encontrada para o MAC $deviceMac. Envie este MAC ao suporte.")
                 return@launch
             }
 
@@ -169,7 +182,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun showPlaylistPicker(playlists: List<RemotePlaylist>) {
-        val names = playlists.map { "${it.nomeLista} (${it.tipo})" }.toTypedArray()
+        val names = playlists.map { "${it.nomeLista.ifBlank { "Lista" }} (${it.tipo.ifBlank { "XTREAM" }})" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Selecione uma Lista")
             .setItems(names) { _, which -> activateRemotePlaylist(playlists[which]) }
@@ -177,14 +190,20 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun activateRemotePlaylist(pl: RemotePlaylist) {
-        if (pl.tipo.equals("M3U", ignoreCase = true) && pl.m3uUrl.isNotBlank()) {
-            activateM3uOrUpgradeToXtream(pl.m3uUrl, pl.nomeLista)
+        val cleanName = pl.nomeLista.trim().ifBlank { "Lista Principal" }
+        val cleanM3u = pl.m3uUrl.trim()
+        val cleanUser = pl.usuario.trim()
+        val cleanPass = pl.senha.trim()
+        val cleanDns = normalizeDns(pl.dns)
+
+        if (cleanM3u.isNotBlank() && (pl.tipo.equals("M3U", ignoreCase = true) || cleanUser.isBlank())) {
+            activateM3uOrUpgradeToXtream(cleanM3u, cleanName)
         } else {
             attemptXtreamLogin(
-                userOverride = pl.usuario,
-                passOverride = pl.senha,
-                preferredDns = pl.dns,
-                playlistName = pl.nomeLista
+                userOverride = cleanUser,
+                passOverride = cleanPass,
+                preferredDns = cleanDns,
+                playlistName = cleanName
             )
         }
     }
@@ -208,7 +227,7 @@ class LoginActivity : AppCompatActivity() {
     private fun triggerAutoTest() {
         val url = DnsConfig.cachedConfig.testApiUrl
         if (url.isBlank()) {
-            showError("URL de Teste Automático não configurada no painel.")
+            showError("Teste automático indisponível no momento.")
             return
         }
         setLoading(true)
