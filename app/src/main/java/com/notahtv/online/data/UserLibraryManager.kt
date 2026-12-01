@@ -25,6 +25,7 @@ object UserLibraryManager {
     private const val KEY_RECENT_MOVIES = "recent_movies"
     private const val KEY_FAV_SERIES = "fav_series"
     private const val KEY_RECENT_SERIES = "recent_series"
+    private const val KEY_FAV_CHANNELS = "fav_channel_ids"
     private const val MAX_RECENTS = 40
 
     private fun prefs(context: Context) =
@@ -93,6 +94,40 @@ object UserLibraryManager {
         current.removeAll { it.id == item.id }
         current.add(0, item)
         saveSeries(context, KEY_RECENT_SERIES, current.take(MAX_RECENTS))
+    }
+
+    // ==================== CANAIS AO VIVO FAVORITOS ====================
+
+    fun getFavoriteChannelIds(context: Context): List<Int> {
+        val raw = prefs(context).getString(KEY_FAV_CHANNELS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<Int>(arr.length())
+            for (i in 0 until arr.length()) {
+                val id = arr.optInt(i, -1)
+                if (id > 0) list.add(id)
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun isChannelFavorite(context: Context, streamId: Int): Boolean =
+        getFavoriteChannelIds(context).contains(streamId)
+
+    fun toggleFavoriteChannel(context: Context, streamId: Int): Boolean {
+        val current = getFavoriteChannelIds(context).toMutableList()
+        val exists = current.contains(streamId)
+        if (exists) {
+            current.removeAll { it == streamId }
+        } else {
+            current.add(0, streamId)
+        }
+        val arr = JSONArray()
+        current.forEach { arr.put(it) }
+        prefs(context).edit().putString(KEY_FAV_CHANNELS, arr.toString()).apply()
+        return !exists
     }
 
     fun clearRecents(context: Context) {
