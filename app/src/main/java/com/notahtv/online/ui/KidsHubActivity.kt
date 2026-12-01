@@ -17,15 +17,27 @@ import com.notahtv.online.databinding.ActivityKidsHubBinding
 import com.notahtv.online.ui.adapter.ChannelAdapter
 import com.notahtv.online.ui.adapter.PosterAdapter
 import com.notahtv.online.ui.adapter.PosterCardItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Área Kids Completa: reúne Canais Infantis & 24h de Desenhos, Filmes Infantis/Animação
  * e Séries/Desenhos do servidor IPTV em uma única tela segura e rápida.
  */
 class KidsHubActivity : AppCompatActivity() {
+
+    companion object {
+        private const val REMOTE_CONFIG_URL =
+            "https://raw.githubusercontent.com/Eulernotah/Notahcinecomplete/main/config.json"
+    }
 
     private lateinit var binding: ActivityKidsHubBinding
     private lateinit var session: SessionManager
@@ -51,6 +63,19 @@ class KidsHubActivity : AppCompatActivity() {
         "mundo bita", "bita", "pocoyo", "masha", "bluey", "paw patrol", "miraculous",
         "gumball", "hora de aventura", "jovens titãs", "jovens titas", "turma da", "anime"
     )
+
+    private val defaultKidsLiveExclude = listOf(
+        "ppv", "disney+", "disney plus", "esporte", "esportes", "sport", "sports",
+        "futebol", "football", "espn", "premiere", "combate", "ufc", "nba", "nfl",
+        "jogos", "adulto", "+18", "18+", "xxx", "porno"
+    )
+
+    private val defaultKidsVodExclude = listOf(
+        "ppv", "esporte", "esportes", "futebol", "ufc", "combate",
+        "adulto", "+18", "18+", "xxx", "porno"
+    )
+
+    private var remoteExcludeKeywords: List<String> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,19 +150,68 @@ class KidsHubActivity : AppCompatActivity() {
         loadAllKidsContent()
     }
 
-    private fun isKidsCategory(name: String?): Boolean {
-        val low = name.orEmpty().lowercase()
-        return kidsCategoryKeywords.any { low.contains(it) }
+    private fun normalize(text: String?): String {
+        val decomposed = Normalizer.normalize(text.orEmpty().lowercase(Locale("pt", "BR")), Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+    }
+
+    private suspend fun fetchRemoteKidsExclusions(): List<String> = withContext(Dispatchers.IO) {
+        try {
+            val url = URL("$REMOTE_CONFIG_URL?t=${System.currentTimeMillis()}")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 4000
+                requestMethod = "GET"
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            if (conn.responseCode in 200..299) {
+                val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                conn.disconnect()
+                val arr = JSONObject(raw).optJSONArray("kids_excluir") ?: return@withContext emptyList()
+                val list = mutableListOf<String>()
+                for (i in 0 until arr.length()) {
+                    val kw = normalize(arr.optString(i)).trim()
+                    if (kw.isNotBlank()) list.add(kw)
+                }
+                list
+            } else {
+                conn.disconnect()
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun isExcludedLive(name: String?): Boolean {
+        val norm = normalize(name)
+        val combined = defaultKidsLiveExclude + remoteExcludeKeywords
+        return combined.any { norm.contains(it) }
+    }
+
+    private fun isExcludedVod(name: String?): Boolean {
+        val norm = normalize(name)
+        val combined = defaultKidsVodExclude + remoteExcludeKeywords.filter { it != "disney+" && it != "disney plus" }
+        return combined.any { norm.contains(it) }
+    }
+
+    private fun isKidsCategory(name: String?, isLive: Boolean = false): Boolean {
+        val norm = normalize(name)
+        if (isLive && isExcludedLive(norm)) return false
+        if (!isLive && isExcludedVod(norm)) return false
+        return kidsCategoryKeywords.any { norm.contains(normalize(it)) }
     }
 
     private fun is24hCategory(name: String?): Boolean {
-        val low = name.orEmpty().lowercase()
-        return low.contains("24h") || low.contains("24 horas")
+        val norm = normalize(name)
+        if (isExcludedLive(norm)) return false
+        return norm.contains("24h") || norm.contains("24 horas")
     }
 
     private fun isKidsTitle(name: String?): Boolean {
-        val low = name.orEmpty().lowercase()
-        return kids24hTitleKeywords.any { low.contains(it) }
+        val norm = normalize(name)
+        if (isExcludedLive(norm)) return false
+        return kids24hTitleKeywords.any { norm.contains(normalize(it)) }
     }
 
     private fun loadAllKidsContent() {
@@ -149,35 +223,37 @@ class KidsHubActivity : AppCompatActivity() {
         binding.tvEmpty.visibility = View.GONE
 
         lifecycleScope.launch {
+            val remoteExclDef = async { fetchRemoteKidsExclusions() }
             val liveCatsDef = async { XtreamApi.getLiveCategories(dns, user, pass) }
             val vodCatsDef = async { XtreamApi.getVodCategories(dns, user, pass) }
             val seriesCatsDef = async { XtreamApi.getSeriesCategories(dns, user, pass) }
 
+            remoteExcludeKeywords = remoteExclDef.await()
             val liveCats = liveCatsDef.await()
             val vodCats = vodCatsDef.await()
             val seriesCats = seriesCatsDef.await()
 
-            // 1. Canais Infantis + Canais 24h de Desenhos
-            val kidsLiveCats = liveCats.filter { isKidsCategory(it.categoryName) }
-            val c24hCats = liveCats.filter { is24hCategory(it.categoryName) && !isKidsCategory(it.categoryName) }
+            // 1. Canais Infantis + Canais 24h de Desenhos (excluindo Disney+ PPV e esportes)
+            val kidsLiveCats = liveCats.filter { isKidsCategory(it.categoryName, isLive = true) }
+            val c24hCats = liveCats.filter { is24hCategory(it.categoryName) && !isKidsCategory(it.categoryName, isLive = true) }
 
             val directKidsLiveDef = kidsLiveCats.map { cat ->
-                async { XtreamApi.getLiveStreams(dns, user, pass, cat.categoryId) }
+                async { XtreamApi.getLiveStreams(dns, user, pass, cat.categoryId).filterNot { isExcludedLive(it.name) } }
             }
             val c24hKidsLiveDef = c24hCats.map { cat ->
                 async { XtreamApi.getLiveStreams(dns, user, pass, cat.categoryId).filter { isKidsTitle(it.name) } }
             }
 
             // 2. Filmes Infantis / Animação / Família
-            val kidsVodCats = vodCats.filter { isKidsCategory(it.categoryName) }
+            val kidsVodCats = vodCats.filter { isKidsCategory(it.categoryName, isLive = false) }
             val kidsMoviesDef = kidsVodCats.map { cat ->
-                async { XtreamApi.getVodStreams(dns, user, pass, cat.categoryId) }
+                async { XtreamApi.getVodStreams(dns, user, pass, cat.categoryId).filterNot { isExcludedVod(it.name) } }
             }
 
             // 3. Séries / Desenhos / Animes
-            val kidsSeriesCats = seriesCats.filter { isKidsCategory(it.categoryName) }
+            val kidsSeriesCats = seriesCats.filter { isKidsCategory(it.categoryName, isLive = false) }
             val kidsSeriesDef = kidsSeriesCats.map { cat ->
-                async { XtreamApi.getSeries(dns, user, pass, cat.categoryId) }
+                async { XtreamApi.getSeries(dns, user, pass, cat.categoryId).filterNot { isExcludedVod(it.name) } }
             }
 
             kidsChannels = (directKidsLiveDef.awaitAll().flatten() + c24hKidsLiveDef.awaitAll().flatten())
