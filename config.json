@@ -1,6 +1,13 @@
 {
   "mostrar_tv_destaque": false,
   "continuar_assistindo_dividido": true,
+  "atualizacao": {
+    "versao_codigo": 1,
+    "versao_nome": "3.1",
+    "novidades": "Novos favoritos, sinopse com IMDb, seletor de temporadas e canais direto nos jogos ao vivo!",
+    "link_apk": "",
+    "obrigatoria": false
+  },
   "secoes_home": [
     {
       "titulo": "Doramas Mais Assistidos",
@@ -12,11 +19,6 @@
       "tipo": "filmes",
       "palavras_chave": ["marvel", "vingadores", "homem-aranha", "batman", "superman", "liga da justica", "dc"]
     },
-     {
-      "titulo": "Ação mais assistidos",
-      "tipo": "filmes", 
-      "palavras_chave": ["ação", "action", "Shoot out", "Gun fight","action movies"]
-    },
     {
       "titulo": "Comédias Mais Assistidas",
       "tipo": "filmes",
@@ -25,9 +27,9 @@
   ],
   "popup": {
     "id": "aviso_01",
-    "ativo": true,
+    "ativo": false,
     "titulo": "Aviso NOTAH CINE TV",
-    "mensagem": "Confira os novos Doramas e filmes da Marvel & DC na tela inicial!",
+    "mensagem": "Confira as novidades do NOTAH CINE TV!",
     "imagem_url": "",
     "mostrar_uma_vez": true
   }
