@@ -1,6 +1,8 @@
 package com.notahtv.online.ui
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -84,11 +86,20 @@ private data class RemotePopupConfig(
     val showOnce: Boolean
 )
 
+private data class RemoteUpdateConfig(
+    val versionCode: Long,
+    val versionName: String,
+    val changelog: String,
+    val apkUrl: String,
+    val mandatory: Boolean
+)
+
 private data class RemoteHomeConfig(
     val showFeaturedLive: Boolean = false,
     val splitContinueWatching: Boolean = true,
     val sections: List<RemoteHomeSection> = defaultRemoteSections(),
-    val popup: RemotePopupConfig? = null
+    val popup: RemotePopupConfig? = null,
+    val update: RemoteUpdateConfig? = null
 )
 
 private fun defaultRemoteSections(): List<RemoteHomeSection> = listOf(
@@ -447,7 +458,9 @@ class HomeActivity : AppCompatActivity() {
             remoteConfig = fetchRemoteConfig()
             setFeaturedLiveVisible(remoteConfig.showFeaturedLive)
             refreshContinueWatchingRow()
-            maybeShowRemotePopup(remoteConfig.popup)
+            if (!maybeShowUpdateDialog(remoteConfig.update)) {
+                maybeShowRemotePopup(remoteConfig.popup)
+            }
             loadCinemaFeed()
         }
     }
@@ -512,12 +525,69 @@ class HomeActivity : AppCompatActivity() {
             )
         }
 
+        val updObj = obj.optJSONObject("atualizacao")
+        val update = updObj?.let {
+            RemoteUpdateConfig(
+                versionCode = it.optLong("versao_codigo", 0L),
+                versionName = it.optString("versao_nome", "").trim(),
+                changelog = it.optString("novidades", "").trim(),
+                apkUrl = it.optString("link_apk", "").trim(),
+                mandatory = it.optBoolean("obrigatoria", false)
+            )
+        }
+
         return RemoteHomeConfig(
             showFeaturedLive = showLive,
             splitContinueWatching = splitContinue,
             sections = if (sections.isNotEmpty()) sections else defaultRemoteSections(),
-            popup = popup
+            popup = popup,
+            update = update
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledVersionCode(): Long {
+        return try {
+            val pInfo = packageManager.getPackageInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode
+            } else {
+                pInfo.versionCode.toLong()
+            }
+        } catch (_: Exception) {
+            1L
+        }
+    }
+
+    private fun maybeShowUpdateDialog(update: RemoteUpdateConfig?): Boolean {
+        if (update == null || update.apkUrl.isBlank()) return false
+        val currentCode = getInstalledVersionCode()
+        if (update.versionCode <= currentCode) return false
+
+        val labelVer = if (update.versionName.isNotBlank()) " (v${update.versionName})" else ""
+        val msg = if (update.changelog.isNotBlank()) {
+            update.changelog + "\n\nToque em \"Atualizar Agora\" para baixar a nova versão."
+        } else {
+            "Uma nova versão do NOTAH CINE TV está disponível. Toque em \"Atualizar Agora\" para baixar."
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("🚀 Nova Atualização Disponível$labelVer")
+            .setMessage(msg)
+            .setCancelable(!update.mandatory)
+            .setPositiveButton("⬇ Atualizar Agora") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.apkUrl)))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Não foi possível abrir o link de atualização.", Toast.LENGTH_LONG).show()
+                }
+            }
+
+        if (!update.mandatory) {
+            builder.setNegativeButton("Depois", null)
+        }
+        builder.show()
+        return true
     }
 
     private fun maybeShowRemotePopup(popup: RemotePopupConfig?) {
