@@ -5,9 +5,19 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.text.InputType
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import com.notahtv.online.ui.FocusAnimator
 import com.notahtv.online.ui.PlayerActivity
 import java.text.Normalizer
 import java.util.Locale
@@ -74,25 +84,124 @@ object AppSettingsManager {
     }
 
     fun promptParentalPin(context: Context, title: String = "🔒 Conteúdo +18 Protegido", onUnlocked: () -> Unit) {
+        fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+        fun focusBg(normalHex: String, focusedHex: String, normalStrokeHex: String, focusedStrokeHex: String = "#FFFFFF"): StateListDrawable {
+            val f = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor(focusedHex))
+                setStroke(dp(3), Color.parseColor(focusedStrokeHex))
+            }
+            val n = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor(normalHex))
+                setStroke(dp(1), Color.parseColor(normalStrokeHex))
+            }
+            return StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), f)
+                addState(intArrayOf(android.R.attr.state_pressed), f)
+                addState(intArrayOf(), n)
+            }
+        }
+
+        var pinDialog: AlertDialog? = null
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
+        }
+        root.addView(TextView(context).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(6))
+        })
+        root.addView(TextView(context).apply {
+            text = "Informe a senha do Controle Parental para acessar."
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 13.5f
+            setPadding(0, 0, 0, dp(12))
+        })
         val input = EditText(context).apply {
+            id = View.generateViewId()
             hint = "Digite o PIN (padrão: 0000)"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
             setSingleLine(true)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = focusBg("#1E293B", "#0F172A", "#475569", "#F59E0B")
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
         }
-        AlertDialog.Builder(context)
-            .setTitle(title)
-            .setMessage("Informe a senha do Controle Parental para acessar.")
-            .setView(input)
-            .setPositiveButton("Desbloquear") { _, _ ->
+        root.addView(input)
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            clipChildren = false
+            clipToPadding = false
+        }
+        val btnCancel = TextView(context).apply {
+            id = View.generateViewId()
+            text = "Cancelar"
+            setTextColor(Color.WHITE)
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            isFocusable = true
+            isFocusableInTouchMode = false
+            isClickable = true
+            background = focusBg("#334155", "#EF4444", "#64748B")
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10) }
+            setOnClickListener { pinDialog?.dismiss() }
+        }.also { FocusAnimator.attach(it, scale = 1.05f) }
+
+        val btnUnlock = TextView(context).apply {
+            id = View.generateViewId()
+            text = "🔓 Desbloquear"
+            setTextColor(Color.WHITE)
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            isFocusable = true
+            isFocusableInTouchMode = false
+            isClickable = true
+            background = focusBg("#9A6B0A", "#EA580C", "#F59E0B")
+            setOnClickListener {
                 val entered = input.text.toString().trim()
                 if (entered == getParentalPin(context)) {
+                    pinDialog?.dismiss()
                     onUnlocked()
                 } else {
                     Toast.makeText(context, "PIN incorreto.", Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        }.also { FocusAnimator.attach(it, scale = 1.05f) }
+
+        input.nextFocusDownId = btnUnlock.id
+        btnCancel.nextFocusUpId = input.id
+        btnCancel.nextFocusRightId = btnUnlock.id
+        btnUnlock.nextFocusUpId = input.id
+        btnUnlock.nextFocusLeftId = btnCancel.id
+
+        btnRow.addView(btnCancel)
+        btnRow.addView(btnUnlock)
+        root.addView(btnRow)
+
+        pinDialog = AlertDialog.Builder(context)
+            .setView(root)
+            .setCancelable(true)
+            .create()
+        pinDialog.setOnShowListener { input.post { input.requestFocus() } }
+        pinDialog.show()
     }
 
     // ==================== LAYOUT RESPONSIVO (CELULAR / TV) ====================
