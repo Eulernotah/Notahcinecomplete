@@ -1773,8 +1773,7 @@ class HomeActivity : AppCompatActivity() {
         val mac = DeviceIdentity.getMac(this)
         val devKey = DeviceIdentity.getDeviceKey(this)
         val footer = TextView(this).apply {
-            text = "Endereço MAC: $mac
-Chave do dispositivo: $devKey"
+            text = "Endereço MAC: $mac\nChave do dispositivo: $devKey"
             setTextColor(Color.parseColor("#CBD5E1"))
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
