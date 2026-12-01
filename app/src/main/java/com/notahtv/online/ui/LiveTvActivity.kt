@@ -5,7 +5,14 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -14,6 +21,7 @@ import com.bumptech.glide.Glide
 import com.notahtv.online.R
 import com.notahtv.online.data.AppSettingsManager
 import com.notahtv.online.data.SessionManager
+import com.notahtv.online.data.UserLibraryManager
 import com.notahtv.online.data.XtreamApi
 import com.notahtv.online.data.model.LiveStreamItem
 import com.notahtv.online.databinding.ActivityLiveTvBinding
@@ -30,7 +38,10 @@ class LiveTvActivity : AppCompatActivity() {
     private lateinit var categoryAdapter: CategoryAdapter
     private lateinit var channelAdapter: ChannelAdapter
 
+    private var currentCategoryId: String = ""
     private var currentCategoryChannels: List<LiveStreamItem> = emptyList()
+    private var focusedChannel: LiveStreamItem? = null
+    private var favChannelBtn: TextView? = null
     private var kidsOnly: Boolean = false
     private var sportsOnly: Boolean = false
     private var epgJob: Job? = null
@@ -58,6 +69,7 @@ class LiveTvActivity : AppCompatActivity() {
         }
 
         binding.btnBack.setOnClickListener { finish() }
+        attachFavoriteChannelButton()
 
         categoryAdapter = CategoryAdapter { category ->
             if (AppSettingsManager.isParentalEnabled(this) && AppSettingsManager.isAdultCategory(category.categoryName)) {
@@ -113,7 +125,59 @@ class LiveTvActivity : AppCompatActivity() {
         loadCategories()
     }
 
+    private fun attachFavoriteChannelButton() {
+        val epgParent = binding.tvEpgChannelName.parent as? LinearLayout ?: return
+        val btn = TextView(this).apply {
+            text = "⭐ Favoritar Canal"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            isFocusable = true
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(6)
+            }
+            setOnClickListener {
+                val ch = focusedChannel ?: return@setOnClickListener
+                val added = UserLibraryManager.toggleFavoriteChannel(this@LiveTvActivity, ch.streamId)
+                updateFavoriteChannelButton(ch.streamId)
+                Toast.makeText(
+                    this@LiveTvActivity,
+                    if (added) "${ch.name} adicionado aos Favoritos!" else "${ch.name} removido dos Favoritos.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (currentCategoryId == CAT_FAV_CHANNELS) {
+                    loadCategoryChannels(CAT_FAV_CHANNELS)
+                }
+            }
+        }
+        favChannelBtn = btn
+        val idx = epgParent.indexOfChild(binding.tvEpgChannelName).coerceAtLeast(0)
+        epgParent.addView(btn, idx + 1)
+    }
+
+    private fun updateFavoriteChannelButton(streamId: Int) {
+        val btn = favChannelBtn ?: return
+        val isFav = UserLibraryManager.isChannelFavorite(this, streamId)
+        btn.text = if (isFav) "★ Nos Favoritos (Remover)" else "⭐ Favoritar Canal"
+        btn.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(if (isFav) Color.parseColor("#EAB308") else Color.parseColor("#1E293B"))
+            setStroke(dp(1), if (isFav) Color.WHITE else Color.parseColor("#64748B"))
+        }
+        btn.setTextColor(if (isFav) Color.parseColor("#0F172A") else Color.WHITE)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun loadEpgForChannel(channel: LiveStreamItem) {
+        focusedChannel = channel
+        updateFavoriteChannelButton(channel.streamId)
         binding.tvEpgChannelName.text = channel.name
         Glide.with(this)
             .load(channel.streamIcon)
@@ -175,10 +239,12 @@ class LiveTvActivity : AppCompatActivity() {
             }
 
             if (categories.isNotEmpty()) {
+                val favCat = categories[0].copy(categoryId = CAT_FAV_CHANNELS, categoryName = "⭐ FAVORITOS")
+                val allCats = if (!kidsOnly && !sportsOnly) listOf(favCat) + categories else categories
                 val safeFirst = categories.firstOrNull {
                     !AppSettingsManager.isParentalEnabled(this@LiveTvActivity) || !AppSettingsManager.isAdultCategory(it.categoryName)
                 } ?: categories[0]
-                categoryAdapter.submitList(categories, safeFirst.categoryId)
+                categoryAdapter.submitList(allCats, safeFirst.categoryId)
                 if (!AppSettingsManager.isParentalEnabled(this@LiveTvActivity) || !AppSettingsManager.isAdultCategory(safeFirst.categoryName)) {
                     loadCategoryChannels(safeFirst.categoryId)
                 } else {
@@ -191,13 +257,25 @@ class LiveTvActivity : AppCompatActivity() {
     }
 
     private fun loadCategoryChannels(categoryId: String) {
+        currentCategoryId = categoryId
         val dns = session.getDns() ?: return
         val user = session.getUsername() ?: return
         val pass = session.getPassword() ?: return
 
         binding.progressBar.visibility = View.VISIBLE
         lifecycleScope.launch {
-            currentCategoryChannels = XtreamApi.getLiveStreams(dns, user, pass, categoryId)
+            currentCategoryChannels = if (categoryId == CAT_FAV_CHANNELS) {
+                val favIds = UserLibraryManager.getFavoriteChannelIds(this@LiveTvActivity)
+                if (favIds.isEmpty()) {
+                    emptyList()
+                } else {
+                    val all = XtreamApi.getLiveStreams(dns, user, pass, null)
+                    val byId = all.associateBy { it.streamId }
+                    favIds.mapNotNull { byId[it] }
+                }
+            } else {
+                XtreamApi.getLiveStreams(dns, user, pass, categoryId)
+            }
             binding.progressBar.visibility = View.GONE
             applySearch()
             binding.rvChannels.scrollToPosition(0)
@@ -246,6 +324,7 @@ class LiveTvActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val CAT_FAV_CHANNELS = "__FAV_CHANNELS__"
         const val EXTRA_KIDS_ONLY = "kids_only"
         const val EXTRA_SPORTS_ONLY = "sports_only"
     }

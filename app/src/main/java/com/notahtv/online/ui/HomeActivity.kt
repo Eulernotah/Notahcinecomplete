@@ -1146,8 +1146,126 @@ class HomeActivity : AppCompatActivity() {
             }
             setOnClickListener { openSettingsPanel() }
         }
+        val searchBtn = TextView(this).apply {
+            text = "🔍 Buscar"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            isFocusable = true
+            isClickable = true
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#1E293B"))
+                setStroke(dp(1), Color.parseColor("#38BDF8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener { openGlobalSearchDialog() }
+        }
         val idx = headerParent.indexOfChild(binding.btnSwitchList).coerceAtLeast(0)
-        headerParent.addView(btn, idx)
+        headerParent.addView(searchBtn, idx)
+        headerParent.addView(btn, idx + 1)
+    }
+
+    private fun openGlobalSearchDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Digite o nome do filme, série ou canal..."
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🔍 Busca Global")
+            .setView(input)
+            .setPositiveButton("Pesquisar") { _, _ ->
+                val q = input.text.toString().trim()
+                if (q.length < 2) {
+                    Toast.makeText(this, "Digite pelo menos 2 letras.", Toast.LENGTH_SHORT).show()
+                } else {
+                    performGlobalSearch(q)
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun performGlobalSearch(query: String) {
+        if (session.isM3uMode()) {
+            openM3u("BUSCA: $query", arrayListOf(query), false)
+            return
+        }
+        val dns = session.getDns() ?: return
+        val user = session.getUsername() ?: return
+        val pass = session.getPassword() ?: return
+
+        val loading = AlertDialog.Builder(this)
+            .setTitle("Buscando "$query"...")
+            .setMessage("Pesquisando em Filmes, Séries e Canais...")
+            .setCancelable(true)
+            .show()
+
+        lifecycleScope.launch {
+            val normQ = normalize(query)
+            val parentalOn = AppSettingsManager.isParentalEnabled(this@HomeActivity)
+
+            val moviesDef = async { XtreamApi.getVodStreams(dns, user, pass, null) }
+            val seriesDef = async { XtreamApi.getSeries(dns, user, pass, null) }
+            val liveDef = async { XtreamApi.getLiveStreams(dns, user, pass, null) }
+
+            val foundMovies = moviesDef.await().filter {
+                normalize(it.name).contains(normQ) && (!parentalOn || !AppSettingsManager.isAdultCategory(it.name))
+            }.take(15)
+
+            val foundSeries = seriesDef.await().filter {
+                normalize(it.name).contains(normQ) && (!parentalOn || !AppSettingsManager.isAdultCategory(it.name))
+            }.take(15)
+
+            val foundLive = liveDef.await().filter {
+                normalize(it.name).contains(normQ) && (!parentalOn || !AppSettingsManager.isAdultCategory(it.name))
+            }.take(12)
+
+            loading.dismiss()
+
+            val entries = mutableListOf<Pair<String, () -> Unit>>()
+            foundMovies.forEach { m ->
+                entries.add("🎬 ${m.name}" to {
+                    openMedia(CineMediaItem(m.streamId, m.name, m.streamIcon.orEmpty(), false, m.containerExtension))
+                })
+            }
+            foundSeries.forEach { s ->
+                entries.add("📺 ${s.name}" to {
+                    openMedia(CineMediaItem(s.seriesId, s.name, s.cover.orEmpty(), true, plot = s.plot))
+                })
+            }
+            foundLive.forEach { ch ->
+                entries.add("📡 ${ch.name}" to {
+                    val url = XtreamApi.buildLiveStreamUrl(dns, user, pass, ch.streamId)
+                    AppSettingsManager.openVideo(
+                        context = this@HomeActivity,
+                        url = url,
+                        title = ch.name,
+                        posterUrl = ch.streamIcon.orEmpty(),
+                        isLive = true
+                    )
+                })
+            }
+
+            if (entries.isEmpty()) {
+                Toast.makeText(this@HomeActivity, "Nenhum resultado encontrado para "$query".", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+
+            AlertDialog.Builder(this@HomeActivity)
+                .setTitle("Resultados para "$query" (${entries.size})")
+                .setItems(entries.map { it.first }.toTypedArray()) { _, which ->
+                    entries[which].second.invoke()
+                }
+                .setNegativeButton("Fechar", null)
+                .show()
+        }
     }
 
     private fun openSettingsPanel() {
