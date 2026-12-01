@@ -6,6 +6,7 @@ import android.os.Build
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -143,6 +144,8 @@ class HomeActivity : AppCompatActivity() {
     private var continueFilterBar: LinearLayout? = null
     private var activeContinueTab: String = "todos"
     private var fullContinueHistory: List<WatchHistoryItem> = emptyList()
+    private var headerSearchBtn: TextView? = null
+    private var headerConfigBtn: TextView? = null
 
     private var heroPool: List<CineMediaItem> = emptyList()
     private var heroOffset: Int = 0
@@ -197,6 +200,15 @@ class HomeActivity : AppCompatActivity() {
         attachSettingsHeaderButton()
         binding.tabHome.isSelected = true
 
+        (binding.tabHome.parent as? ViewGroup)?.apply {
+            clipChildren = false
+            clipToPadding = false
+            (parent as? ViewGroup)?.apply {
+                clipChildren = false
+                clipToPadding = false
+                isFocusable = false
+            }
+        }
         FocusAnimator.attach(
             binding.tabHome, binding.tabLive, binding.tabMovies, binding.tabSeries,
             binding.tabKids, binding.tabAnime, binding.tabSports, binding.tabContinue,
@@ -204,8 +216,9 @@ class HomeActivity : AppCompatActivity() {
             binding.btnStreamNetflix, binding.btnStreamPrime, binding.btnStreamDisney,
             binding.btnStreamMax, binding.btnStreamGloboplay, binding.btnStreamApple,
             binding.btnQuickSports, binding.btnSwitchList, binding.btnLogout,
-            scale = 1.04f
+            scale = 1.05f
         )
+        wireTopBarDpadNavigation()
 
         setupRecyclerRows()
         setupNavigationClicks()
@@ -342,10 +355,15 @@ class HomeActivity : AppCompatActivity() {
 
         val continueParent = binding.rvHomeContinue.parent as? LinearLayout
         if (continueParent != null && continueFilterBar == null) {
+            continueParent.clipChildren = false
+            continueParent.clipToPadding = false
             val bar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(4), dp(4), dp(4), dp(10))
+                clipChildren = false
+                clipToPadding = false
+                isFocusable = false
+                setPadding(dp(6), dp(6), dp(6), dp(12))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -387,16 +405,23 @@ class HomeActivity : AppCompatActivity() {
             Regex("\\bt\\d{1,2}\\s*e\\d{1,2}\\b").containsMatchIn(t)
     }
 
-    private fun refreshContinueWatchingRow() {
+    private fun refreshContinueWatchingRow(refocusKey: String? = null) {
         fullContinueHistory = WatchHistoryManager.getHistory(this)
+        val streamButtons = listOf(
+            binding.btnStreamNetflix, binding.btnStreamPrime, binding.btnStreamDisney,
+            binding.btnStreamMax, binding.btnStreamGloboplay, binding.btnStreamApple,
+            binding.btnQuickSports
+        )
         if (fullContinueHistory.isEmpty()) {
             binding.sectionContinue.visibility = View.GONE
+            streamButtons.forEach { it.nextFocusDownId = View.NO_ID }
             return
         }
         binding.sectionContinue.visibility = View.VISIBLE
 
         if (!remoteConfig.splitContinueWatching) {
             continueFilterBar?.visibility = View.GONE
+            streamButtons.forEach { it.nextFocusDownId = View.NO_ID }
             continueAdapter.submitList(fullContinueHistory)
             return
         }
@@ -415,12 +440,27 @@ class HomeActivity : AppCompatActivity() {
                 Pair("filmes", "Filmes (${filmes.size})"),
                 Pair("series", "Séries (${series.size})")
             )
+            val createdPills = mutableListOf<Pair<String, TextView>>()
             tabs.forEach { (key, label) ->
                 val pill = createFilterPill(label, activeContinueTab == key) {
                     activeContinueTab = key
-                    refreshContinueWatchingRow()
+                    refreshContinueWatchingRow(refocusKey = key)
                 }
                 bar.addView(pill)
+                createdPills.add(key to pill)
+            }
+            createdPills.forEachIndexed { idx, (_, pill) ->
+                pill.nextFocusLeftId = if (idx > 0) createdPills[idx - 1].second.id else pill.id
+                pill.nextFocusRightId = if (idx < createdPills.lastIndex) createdPills[idx + 1].second.id else pill.id
+                pill.nextFocusUpId = binding.btnStreamNetflix.id
+                pill.nextFocusDownId = binding.rvHomeContinue.id
+            }
+            val firstPillId = createdPills.firstOrNull()?.second?.id ?: View.NO_ID
+            streamButtons.forEach { it.nextFocusDownId = firstPillId }
+
+            if (refocusKey != null) {
+                val targetPill = createdPills.firstOrNull { it.first == refocusKey }?.second
+                targetPill?.post { targetPill.requestFocus() }
             }
         }
 
@@ -434,28 +474,34 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun createFilterPill(text: String, selected: Boolean, onClick: () -> Unit): TextView {
-        val bg = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(if (selected) Color.parseColor("#E50914") else Color.parseColor("#2A3347"))
-            setStroke(dp(1), if (selected) Color.WHITE else Color.parseColor("#475569"))
-        }
+        val bg = makeFocusableBg(
+            normalHex = if (selected) "#B91C1C" else "#1E293B",
+            focusedHex = "#E50914",
+            normalStrokeHex = if (selected) "#FCA5A5" else "#475569",
+            focusedStrokeHex = "#FFFFFF",
+            radiusDp = 18,
+            normalStrokeDp = if (selected) 2 else 1,
+            focusedStrokeDp = 3
+        )
         return TextView(this).apply {
+            id = View.generateViewId()
             this.text = text
             setTextColor(Color.WHITE)
             textSize = 12.5f
-            setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            setTypeface(null, Typeface.BOLD)
             background = bg
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setPadding(dp(15), dp(7), dp(15), dp(7))
             isFocusable = true
+            isFocusableInTouchMode = false
             isClickable = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(10)
             }
             setOnClickListener { onClick() }
-        }
+        }.also { FocusAnimator.attach(it, scale = 1.07f) }
     }
 
     private fun loadRemoteConfigAndFeed() {
@@ -897,8 +943,12 @@ class HomeActivity : AppCompatActivity() {
             .centerCrop()
             .into(posterView)
 
+        root.clipChildren = false
+        root.clipToPadding = false
         val rightCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -918,6 +968,7 @@ class HomeActivity : AppCompatActivity() {
         }
 
         val plotScroll = ScrollView(this).apply {
+            isFocusable = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(92)
@@ -933,11 +984,14 @@ class HomeActivity : AppCompatActivity() {
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(4), dp(6), dp(4), dp(6))
         }
 
         var dialogRef: AlertDialog? = null
 
-        val btnPlay = createMovieActionButton("▶ Assistir Agora", "#E50914", Color.WHITE) {
+        val btnPlay = createMovieActionButton("▶ Assistir Agora", "#B91C1C", "#FF1E2D", Color.WHITE) {
             dialogRef?.dismiss()
             playMovieDirect(item)
         }
@@ -945,7 +999,8 @@ class HomeActivity : AppCompatActivity() {
         var isFav = UserLibraryManager.isMovieFavorite(this, item.id)
         val btnFav = createMovieActionButton(
             if (isFav) "★ Nos Favoritos" else "⭐ Favoritar",
-            if (isFav) "#EAB308" else "#1E293B",
+            if (isFav) "#CA8A04" else "#1E293B",
+            if (isFav) "#FACC15" else "#EA580C",
             if (isFav) Color.parseColor("#0F172A") else Color.WHITE
         ) {}
 
@@ -955,7 +1010,15 @@ class HomeActivity : AppCompatActivity() {
                 SavedMovieItem(item.id, item.title, item.imageUrl, item.extension)
             )
             btnFav.text = if (isFav) "★ Nos Favoritos" else "⭐ Favoritar"
-            btnFav.background = makeActionPillBg(if (isFav) "#EAB308" else "#1E293B")
+            btnFav.background = makeFocusableBg(
+                normalHex = if (isFav) "#CA8A04" else "#1E293B",
+                focusedHex = if (isFav) "#FACC15" else "#EA580C",
+                normalStrokeHex = if (isFav) "#FDE047" else "#64748B",
+                focusedStrokeHex = "#FFFFFF",
+                radiusDp = 10,
+                normalStrokeDp = 1,
+                focusedStrokeDp = 3
+            )
             btnFav.setTextColor(if (isFav) Color.parseColor("#0F172A") else Color.WHITE)
             Toast.makeText(
                 this,
@@ -963,6 +1026,11 @@ class HomeActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+
+        btnPlay.nextFocusRightId = btnFav.id
+        btnPlay.nextFocusLeftId = btnPlay.id
+        btnFav.nextFocusLeftId = btnPlay.id
+        btnFav.nextFocusRightId = btnFav.id
 
         btnRow.addView(btnPlay)
         btnRow.addView(btnFav)
@@ -980,8 +1048,10 @@ class HomeActivity : AppCompatActivity() {
             .setCancelable(true)
             .create()
 
+        dialogRef.setOnShowListener {
+            btnPlay.post { btnPlay.requestFocus() }
+        }
         dialogRef.show()
-        btnPlay.requestFocus()
 
         lifecycleScope.launch {
             val info = fetchHomeVodExtraInfo(item.id)
@@ -1059,28 +1129,64 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeActionPillBg(hexColor: String): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(10).toFloat()
-        setColor(Color.parseColor(hexColor))
-        setStroke(dp(1), Color.parseColor("#64748B"))
+    private fun makeFocusableBg(
+        normalHex: String,
+        focusedHex: String,
+        normalStrokeHex: String = "#64748B",
+        focusedStrokeHex: String = "#FFFFFF",
+        radiusDp: Int = 10,
+        normalStrokeDp: Int = 1,
+        focusedStrokeDp: Int = 3
+    ): StateListDrawable {
+        val focusedDrawable = GradientDrawable().apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(Color.parseColor(focusedHex))
+            setStroke(dp(focusedStrokeDp), Color.parseColor(focusedStrokeHex))
+        }
+        val normalDrawable = GradientDrawable().apply {
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(Color.parseColor(normalHex))
+            setStroke(dp(normalStrokeDp), Color.parseColor(normalStrokeHex))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focusedDrawable)
+            addState(intArrayOf(android.R.attr.state_pressed), focusedDrawable)
+            addState(intArrayOf(), normalDrawable)
+        }
     }
 
-    private fun createMovieActionButton(label: String, bgHex: String, textColor: Int, onClick: () -> Unit): TextView {
+    private fun createMovieActionButton(
+        label: String,
+        normalHex: String,
+        focusedHex: String,
+        textColor: Int,
+        onClick: () -> Unit
+    ): TextView {
         return TextView(this).apply {
+            id = View.generateViewId()
             text = label
             setTextColor(textColor)
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            background = makeActionPillBg(bgHex)
+            background = makeFocusableBg(
+                normalHex = normalHex,
+                focusedHex = focusedHex,
+                normalStrokeHex = "#64748B",
+                focusedStrokeHex = "#FFFFFF",
+                radiusDp = 10,
+                normalStrokeDp = 1,
+                focusedStrokeDp = 3
+            )
             setPadding(dp(16), dp(10), dp(16), dp(10))
             isFocusable = true
+            isFocusableInTouchMode = false
             isClickable = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(10) }
+            ).apply { marginEnd = dp(12) }
             setOnClickListener { onClick() }
-        }
+        }.also { FocusAnimator.attach(it, scale = 1.07f) }
     }
 
     private fun openStreamingVod(name: String, accentHex: String, keywords: ArrayList<String>) {
@@ -1125,19 +1231,28 @@ class HomeActivity : AppCompatActivity() {
 
     private fun attachSettingsHeaderButton() {
         val headerParent = binding.btnSwitchList.parent as? LinearLayout ?: return
-        val btn = TextView(this).apply {
+        headerParent.clipChildren = false
+        headerParent.clipToPadding = false
+
+        val configBtn = TextView(this).apply {
+            id = View.generateViewId()
             text = "⚙ Config"
             setTextColor(Color.WHITE)
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(12), dp(7), dp(12), dp(7))
             isFocusable = true
+            isFocusableInTouchMode = false
             isClickable = true
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#9A6B0A"))
-                setStroke(dp(1), Color.parseColor("#F59E0B"))
-            }
+            background = makeFocusableBg(
+                normalHex = "#9A6B0A",
+                focusedHex = "#F59E0B",
+                normalStrokeHex = "#F59E0B",
+                focusedStrokeHex = "#FFFFFF",
+                radiusDp = 10,
+                normalStrokeDp = 1,
+                focusedStrokeDp = 3
+            )
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1147,18 +1262,24 @@ class HomeActivity : AppCompatActivity() {
             setOnClickListener { openSettingsPanel() }
         }
         val searchBtn = TextView(this).apply {
+            id = View.generateViewId()
             text = "🔍 Buscar"
             setTextColor(Color.WHITE)
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(12), dp(7), dp(12), dp(7))
             isFocusable = true
+            isFocusableInTouchMode = false
             isClickable = true
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#1E293B"))
-                setStroke(dp(1), Color.parseColor("#38BDF8"))
-            }
+            background = makeFocusableBg(
+                normalHex = "#1E293B",
+                focusedHex = "#0284C7",
+                normalStrokeHex = "#38BDF8",
+                focusedStrokeHex = "#FFFFFF",
+                radiusDp = 10,
+                normalStrokeDp = 1,
+                focusedStrokeDp = 3
+            )
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1169,27 +1290,282 @@ class HomeActivity : AppCompatActivity() {
         }
         val idx = headerParent.indexOfChild(binding.btnSwitchList).coerceAtLeast(0)
         headerParent.addView(searchBtn, idx)
-        headerParent.addView(btn, idx + 1)
+        headerParent.addView(configBtn, idx + 1)
+
+        headerSearchBtn = searchBtn
+        headerConfigBtn = configBtn
+        FocusAnimator.attach(searchBtn, configBtn, scale = 1.07f)
+    }
+
+    private fun wireTopBarDpadNavigation() {
+        val searchBtn = headerSearchBtn
+        val configBtn = headerConfigBtn
+        val headerButtons = listOfNotNull(searchBtn, configBtn, binding.btnSwitchList, binding.btnLogout)
+        headerButtons.forEachIndexed { idx, v ->
+            v.nextFocusLeftId = if (idx > 0) headerButtons[idx - 1].id else v.id
+            v.nextFocusRightId = if (idx < headerButtons.lastIndex) headerButtons[idx + 1].id else v.id
+            v.nextFocusDownId = binding.tabHome.id
+        }
+        val tabs = listOf(
+            binding.tabHome, binding.tabLive, binding.tabMovies, binding.tabSeries,
+            binding.tabKids, binding.tabAnime, binding.tabSports, binding.tabContinue
+        )
+        val defaultUpId = searchBtn?.id ?: configBtn?.id ?: binding.btnSwitchList.id
+        tabs.forEachIndexed { idx, tab ->
+            tab.nextFocusUpId = when {
+                idx <= 3 -> defaultUpId
+                idx == 4 && configBtn != null -> configBtn.id
+                idx == 5 -> binding.btnSwitchList.id
+                else -> binding.btnLogout.id
+            }
+            tab.nextFocusLeftId = if (idx > 0) tabs[idx - 1].id else tab.id
+            tab.nextFocusRightId = if (idx < tabs.lastIndex) tabs[idx + 1].id else tab.id
+        }
+    }
+
+    private fun createTvDialogButton(
+        label: String,
+        normalHex: String,
+        focusedHex: String,
+        normalStrokeHex: String = "#64748B",
+        onClick: () -> Unit
+    ): TextView {
+        return TextView(this).apply {
+            id = View.generateViewId()
+            text = label
+            setTextColor(Color.WHITE)
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            isFocusable = true
+            isFocusableInTouchMode = false
+            isClickable = true
+            background = makeFocusableBg(
+                normalHex = normalHex,
+                focusedHex = focusedHex,
+                normalStrokeHex = normalStrokeHex,
+                focusedStrokeHex = "#FFFFFF",
+                radiusDp = 10,
+                normalStrokeDp = 1,
+                focusedStrokeDp = 3
+            )
+            setOnClickListener { onClick() }
+        }.also { FocusAnimator.attach(it, scale = 1.05f) }
+    }
+
+    private fun showTvChoiceDialog(
+        title: String,
+        items: List<String>,
+        checkedIndex: Int = -1,
+        negativeLabel: String = "← Voltar",
+        onNegative: (() -> Unit)? = null,
+        onSelect: (Int) -> Unit
+    ) {
+        var dialogRef: AlertDialog? = null
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
+        }
+
+        val header = TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 17.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(4), 0, dp(4), dp(12))
+        }
+        root.addView(header)
+
+        val listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+
+        val rowViews = mutableListOf<TextView>()
+        items.forEachIndexed { idx, label ->
+            val isChecked = idx == checkedIndex
+            val displayLabel = if (checkedIndex >= 0) {
+                (if (isChecked) "●  " else "○  ") + label
+            } else {
+                label
+            }
+            val row = TextView(this).apply {
+                id = View.generateViewId()
+                text = displayLabel
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                setTypeface(null, if (isChecked) Typeface.BOLD else Typeface.NORMAL)
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                isFocusable = true
+                isFocusableInTouchMode = false
+                isClickable = true
+                background = makeFocusableBg(
+                    normalHex = if (isChecked) "#1E3A5F" else "#1E293B",
+                    focusedHex = "#EA580C",
+                    normalStrokeHex = if (isChecked) "#38BDF8" else "#334155",
+                    focusedStrokeHex = "#FFFFFF",
+                    radiusDp = 10,
+                    normalStrokeDp = if (isChecked) 2 else 1,
+                    focusedStrokeDp = 3
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+                setOnClickListener {
+                    dialogRef?.dismiss()
+                    onSelect(idx)
+                }
+            }
+            FocusAnimator.attach(row, scale = 1.03f)
+            listContainer.addView(row)
+            rowViews.add(row)
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFocusable = false
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+            addView(listContainer)
+        }
+        root.addView(scroll)
+
+        val btnBack = createTvDialogButton(
+            label = negativeLabel,
+            normalHex = "#334155",
+            focusedHex = "#EF4444",
+            normalStrokeHex = "#64748B"
+        ) {
+            dialogRef?.dismiss()
+            onNegative?.invoke()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        root.addView(btnBack)
+
+        rowViews.forEachIndexed { idx, row ->
+            row.nextFocusUpId = if (idx > 0) rowViews[idx - 1].id else row.id
+            row.nextFocusDownId = if (idx < rowViews.lastIndex) rowViews[idx + 1].id else btnBack.id
+        }
+        if (rowViews.isNotEmpty()) {
+            btnBack.nextFocusUpId = rowViews.last().id
+        }
+
+        dialogRef = AlertDialog.Builder(this)
+            .setView(root)
+            .setCancelable(true)
+            .create()
+
+        dialogRef.setOnShowListener {
+            val initial = if (checkedIndex in rowViews.indices) rowViews[checkedIndex] else rowViews.firstOrNull() ?: btnBack
+            initial.post { initial.requestFocus() }
+        }
+        dialogRef.show()
     }
 
     private fun openGlobalSearchDialog() {
-        val input = android.widget.EditText(this).apply {
-            hint = "Digite o nome do filme, série ou canal..."
-            setSingleLine(true)
+        var dialogRef: AlertDialog? = null
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
         }
-        AlertDialog.Builder(this)
-            .setTitle("🔍 Busca Global")
-            .setView(input)
-            .setPositiveButton("Pesquisar") { _, _ ->
-                val q = input.text.toString().trim()
-                if (q.length < 2) {
-                    Toast.makeText(this, "Digite pelo menos 2 letras.", Toast.LENGTH_SHORT).show()
-                } else {
-                    performGlobalSearch(q)
-                }
+
+        val title = TextView(this).apply {
+            text = "🔍 Busca Global"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(12))
+        }
+        root.addView(title)
+
+        val input = android.widget.EditText(this).apply {
+            id = View.generateViewId()
+            hint = "Digite o nome do filme, série ou canal..."
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setSingleLine(true)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = makeFocusableBg(
+                normalHex = "#1E293B",
+                focusedHex = "#0F172A",
+                normalStrokeHex = "#475569",
+                focusedStrokeHex = "#38BDF8",
+                radiusDp = 10,
+                normalStrokeDp = 1,
+                focusedStrokeDp = 3
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        }
+        root.addView(input)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        val btnCancel = createTvDialogButton("Cancelar", "#334155", "#EF4444") {
+            dialogRef?.dismiss()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10) }
+        }
+
+        val btnSearch = createTvDialogButton("🔍 Pesquisar", "#0284C7", "#EA580C", "#38BDF8") {
+            val q = input.text.toString().trim()
+            if (q.length < 2) {
+                Toast.makeText(this, "Digite pelo menos 2 letras.", Toast.LENGTH_SHORT).show()
+            } else {
+                dialogRef?.dismiss()
+                performGlobalSearch(q)
             }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        }
+
+        input.nextFocusDownId = btnSearch.id
+        btnCancel.nextFocusUpId = input.id
+        btnCancel.nextFocusRightId = btnSearch.id
+        btnSearch.nextFocusUpId = input.id
+        btnSearch.nextFocusLeftId = btnCancel.id
+
+        btnRow.addView(btnCancel)
+        btnRow.addView(btnSearch)
+        root.addView(btnRow)
+
+        dialogRef = AlertDialog.Builder(this)
+            .setView(root)
+            .setCancelable(true)
+            .create()
+
+        dialogRef.setOnShowListener {
+            input.post { input.requestFocus() }
+        }
+        dialogRef.show()
     }
 
     private fun performGlobalSearch(query: String) {
@@ -1258,13 +1634,13 @@ class HomeActivity : AppCompatActivity() {
                 return@launch
             }
 
-            AlertDialog.Builder(this@HomeActivity)
-                .setTitle("Resultados para '$query' (${entries.size})")
-                .setItems(entries.map { it.first }.toTypedArray()) { _, which ->
-                    entries[which].second.invoke()
-                }
-                .setNegativeButton("Fechar", null)
-                .show()
+            showTvChoiceDialog(
+                title = "🔍 Resultados para '$query' (${entries.size})",
+                items = entries.map { it.first },
+                negativeLabel = "✕ Fechar"
+            ) { which ->
+                entries[which].second.invoke()
+            }
         }
     }
 
@@ -1273,6 +1649,8 @@ class HomeActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             setPadding(dp(20), dp(18), dp(20), dp(16))
             setBackgroundColor(Color.parseColor("#0B0F1A"))
         }
@@ -1289,17 +1667,23 @@ class HomeActivity : AppCompatActivity() {
 
         fun makeTile(title: String, subtitle: String, onClick: () -> Unit): LinearLayout {
             return LinearLayout(this).apply {
+                id = View.generateViewId()
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 isFocusable = true
+                isFocusableInTouchMode = false
                 isClickable = true
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat()
-                    setColor(Color.parseColor("#9A6B0A"))
-                    setStroke(dp(1), Color.parseColor("#F59E0B"))
-                }
+                background = makeFocusableBg(
+                    normalHex = "#1E293B",
+                    focusedHex = "#EA580C",
+                    normalStrokeHex = "#B45309",
+                    focusedStrokeHex = "#FFFFFF",
+                    radiusDp = 12,
+                    normalStrokeDp = 1,
+                    focusedStrokeDp = 3
+                )
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(dp(5), dp(5), dp(5), dp(5))
+                    setMargins(dp(6), dp(6), dp(6), dp(6))
                 }
                 addView(TextView(this@HomeActivity).apply {
                     text = title
@@ -1314,66 +1698,73 @@ class HomeActivity : AppCompatActivity() {
                     setPadding(0, dp(3), 0, 0)
                 })
                 setOnClickListener { onClick() }
-            }
+            }.also { FocusAnimator.attach(it, scale = 1.04f) }
         }
 
         val parentalOn = AppSettingsManager.isParentalEnabled(this)
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(makeTile(
+        val tileParental = makeTile(
             "🔒 Controle Parental (+18)",
             if (parentalOn) "Bloqueado • PIN ativo" else "Desativado"
         ) {
             dialogRef?.dismiss()
             openParentalSettingsDialog()
-        })
-        row1.addView(makeTile(
+        }
+        val tileLayout = makeTile(
             "📱 Alterar Layout",
             AppSettingsManager.getLayoutLabel(this)
         ) {
             dialogRef?.dismiss()
             openLayoutSettingsDialog()
-        })
-
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row2.addView(makeTile(
+        }
+        val tileStream = makeTile(
             "📡 Formato de Stream",
             AppSettingsManager.getStreamFormatLabel(this)
         ) {
             dialogRef?.dismiss()
             openStreamFormatDialog()
-        })
-        row2.addView(makeTile(
+        }
+        val tilePlayer = makeTile(
             "🎬 Player Externo",
             AppSettingsManager.getPlayerLabel(this)
         ) {
             dialogRef?.dismiss()
             openPlayerModeDialog()
-        })
-
-        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row3.addView(makeTile(
+        }
+        val tileClear = makeTile(
             "🗑️ Limpar Histórico",
             "Apagar Continuar Assistindo e Recentes"
         ) {
-            AlertDialog.Builder(this)
-                .setTitle("Limpar Histórico")
-                .setMessage("Deseja apagar todo o histórico de Canais, Filmes e Séries assistidos?")
-                .setPositiveButton("Apagar") { _, _ ->
-                    WatchHistoryManager.clearAll(this)
-                    UserLibraryManager.clearRecents(this)
-                    refreshContinueWatchingRow()
-                    Toast.makeText(this, "Histórico apagado com sucesso!", Toast.LENGTH_SHORT).show()
-                }
-                .setNegativeButton("Cancelar", null)
-                .show()
-        })
-        row3.addView(makeTile(
+            openClearHistoryConfirmDialog()
+        }
+        val tileList = makeTile(
             "📋 Mudar Lista",
             "Trocar lista vinculada ao MAC"
         ) {
             dialogRef?.dismiss()
             openMultiListSwitcher()
-        })
+        }
+
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            addView(tileParental)
+            addView(tileLayout)
+        }
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            addView(tileStream)
+            addView(tilePlayer)
+        }
+        val row3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            addView(tileClear)
+            addView(tileList)
+        }
 
         root.addView(row1)
         root.addView(row2)
@@ -1382,68 +1773,226 @@ class HomeActivity : AppCompatActivity() {
         val mac = DeviceIdentity.getMac(this)
         val devKey = DeviceIdentity.getDeviceKey(this)
         val footer = TextView(this).apply {
-            text = "Endereço MAC: $mac\nChave do dispositivo: $devKey"
-            setTextColor(Color.parseColor("#E2E8F0"))
-            textSize = 12.5f
+            text = "Endereço MAC: $mac
+Chave do dispositivo: $devKey"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(4))
+            setPadding(0, dp(12), 0, dp(10))
         }
         root.addView(footer)
 
-        val scroll = ScrollView(this).apply { addView(root) }
+        val btnClose = createTvDialogButton("✕ Fechar", "#334155", "#EF4444") {
+            dialogRef?.dismiss()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(6), dp(2), dp(6), dp(2)) }
+        }
+        root.addView(btnClose)
+
+        // Navegação D-pad explícita na grade 2x3 + botão Fechar
+        tileParental.nextFocusRightId = tileLayout.id
+        tileParental.nextFocusDownId = tileStream.id
+        tileLayout.nextFocusLeftId = tileParental.id
+        tileLayout.nextFocusDownId = tilePlayer.id
+
+        tileStream.nextFocusUpId = tileParental.id
+        tileStream.nextFocusRightId = tilePlayer.id
+        tileStream.nextFocusDownId = tileClear.id
+        tilePlayer.nextFocusUpId = tileLayout.id
+        tilePlayer.nextFocusLeftId = tileStream.id
+        tilePlayer.nextFocusDownId = tileList.id
+
+        tileClear.nextFocusUpId = tileStream.id
+        tileClear.nextFocusRightId = tileList.id
+        tileClear.nextFocusDownId = btnClose.id
+        tileList.nextFocusUpId = tilePlayer.id
+        tileList.nextFocusLeftId = tileClear.id
+        tileList.nextFocusDownId = btnClose.id
+
+        btnClose.nextFocusUpId = tileClear.id
+
+        val scroll = ScrollView(this).apply {
+            isFocusable = false
+            clipChildren = false
+            clipToPadding = false
+            addView(root)
+        }
         dialogRef = AlertDialog.Builder(this)
             .setView(scroll)
-            .setNegativeButton("Fechar", null)
+            .setCancelable(true)
             .create()
+
+        dialogRef.setOnShowListener {
+            tileParental.post { tileParental.requestFocus() }
+        }
         dialogRef.show()
+    }
+
+    private fun openClearHistoryConfirmDialog() {
+        var confirmDialog: AlertDialog? = null
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
+        }
+        root.addView(TextView(this).apply {
+            text = "🗑️ Limpar Histórico"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
+        })
+        root.addView(TextView(this).apply {
+            text = "Deseja apagar todo o histórico de Canais, Filmes e Séries assistidos?"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 14f
+            setPadding(0, 0, 0, dp(16))
+        })
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            clipChildren = false
+            clipToPadding = false
+        }
+        val btnCancel = createTvDialogButton("Cancelar", "#334155", "#64748B") {
+            confirmDialog?.dismiss()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10) }
+        }
+        val btnConfirm = createTvDialogButton("🗑️ Apagar", "#B91C1C", "#EF4444", "#FCA5A5") {
+            confirmDialog?.dismiss()
+            WatchHistoryManager.clearAll(this)
+            UserLibraryManager.clearRecents(this)
+            refreshContinueWatchingRow()
+            Toast.makeText(this, "Histórico apagado com sucesso!", Toast.LENGTH_SHORT).show()
+        }
+        btnCancel.nextFocusRightId = btnConfirm.id
+        btnConfirm.nextFocusLeftId = btnCancel.id
+        btnRow.addView(btnCancel)
+        btnRow.addView(btnConfirm)
+        root.addView(btnRow)
+
+        confirmDialog = AlertDialog.Builder(this)
+            .setView(root)
+            .setCancelable(true)
+            .create()
+        confirmDialog.setOnShowListener {
+            btnCancel.post { btnCancel.requestFocus() }
+        }
+        confirmDialog.show()
     }
 
     private fun openParentalSettingsDialog() {
         val enabled = AppSettingsManager.isParentalEnabled(this)
-        val options = arrayOf(
+        val options = listOf(
             if (enabled) "🔓 Desativar bloqueio +18" else "🔒 Ativar bloqueio +18 (PIN: 0000)",
             "🔑 Alterar senha (PIN)"
         )
-        AlertDialog.Builder(this)
-            .setTitle("🔒 Controle Parental (+18)")
-            .setItems(options) { _, which ->
-                if (which == 0) {
-                    AppSettingsManager.promptParentalPin(this, "Confirmar PIN atual") {
-                        AppSettingsManager.setParentalEnabled(this, !enabled)
-                        Toast.makeText(
-                            this,
-                            if (!enabled) "Controle Parental +18 ATIVADO!" else "Controle Parental +18 desativado.",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        openSettingsPanel()
-                    }
-                } else {
-                    AppSettingsManager.promptParentalPin(this, "Digite o PIN atual (padrão: 0000)") {
-                        val input = android.widget.EditText(this).apply {
-                            hint = "Novo PIN de 4 dígitos"
-                            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                            setSingleLine(true)
-                        }
-                        AlertDialog.Builder(this)
-                            .setTitle("Definir Novo PIN")
-                            .setView(input)
-                            .setPositiveButton("Salvar") { _, _ ->
-                                val newPin = input.text.toString().trim()
-                                if (newPin.length < 4) {
-                                    Toast.makeText(this, "Digite pelo menos 4 números.", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    AppSettingsManager.setParentalPin(this, newPin)
-                                    Toast.makeText(this, "Novo PIN salvo!", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                            .setNegativeButton("Cancelar", null)
-                            .show()
-                    }
+        showTvChoiceDialog(
+            title = "🔒 Controle Parental (+18)",
+            items = options,
+            negativeLabel = "← Voltar",
+            onNegative = { openSettingsPanel() }
+        ) { which ->
+            if (which == 0) {
+                AppSettingsManager.promptParentalPin(this, "Confirmar PIN atual") {
+                    AppSettingsManager.setParentalEnabled(this, !enabled)
+                    Toast.makeText(
+                        this,
+                        if (!enabled) "Controle Parental +18 ATIVADO!" else "Controle Parental +18 desativado.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    openSettingsPanel()
+                }
+            } else {
+                AppSettingsManager.promptParentalPin(this, "Digite o PIN atual (padrão: 0000)") {
+                    openChangePinDialog()
                 }
             }
-            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
-            .show()
+        }
+    }
+
+    private fun openChangePinDialog() {
+        var pinDialog: AlertDialog? = null
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
+        }
+        root.addView(TextView(this).apply {
+            text = "🔑 Definir Novo PIN"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(12))
+        })
+        val input = android.widget.EditText(this).apply {
+            id = View.generateViewId()
+            hint = "Novo PIN de 4 dígitos"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine(true)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = makeFocusableBg("#1E293B", "#0F172A", "#475569", "#F59E0B", 10, 1, 3)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        }
+        root.addView(input)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            clipChildren = false
+            clipToPadding = false
+        }
+        val btnCancel = createTvDialogButton("Cancelar", "#334155", "#EF4444") {
+            pinDialog?.dismiss()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10) }
+        }
+        val btnSave = createTvDialogButton("💾 Salvar", "#15803D", "#EA580C", "#4ADE80") {
+            val newPin = input.text.toString().trim()
+            if (newPin.length < 4) {
+                Toast.makeText(this, "Digite pelo menos 4 números.", Toast.LENGTH_SHORT).show()
+            } else {
+                AppSettingsManager.setParentalPin(this, newPin)
+                Toast.makeText(this, "Novo PIN salvo!", Toast.LENGTH_SHORT).show()
+                pinDialog?.dismiss()
+            }
+        }
+        input.nextFocusDownId = btnSave.id
+        btnCancel.nextFocusUpId = input.id
+        btnCancel.nextFocusRightId = btnSave.id
+        btnSave.nextFocusUpId = input.id
+        btnSave.nextFocusLeftId = btnCancel.id
+
+        btnRow.addView(btnCancel)
+        btnRow.addView(btnSave)
+        root.addView(btnRow)
+
+        pinDialog = AlertDialog.Builder(this)
+            .setView(root)
+            .setCancelable(true)
+            .create()
+        pinDialog.setOnShowListener { input.post { input.requestFocus() } }
+        pinDialog.show()
     }
 
     private fun openLayoutSettingsDialog() {
@@ -1455,16 +2004,17 @@ class HomeActivity : AppCompatActivity() {
         )
         val current = AppSettingsManager.getLayoutMode(this)
         val checked = modes.indexOfFirst { it.first == current }.coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("📱 Layout de Filmes e Séries")
-            .setSingleChoiceItems(modes.map { it.second }.toTypedArray(), checked) { d, which ->
-                AppSettingsManager.setLayoutMode(this, modes[which].first)
-                Toast.makeText(this, "Layout alterado: ${modes[which].second}", Toast.LENGTH_SHORT).show()
-                d.dismiss()
-                openSettingsPanel()
-            }
-            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
-            .show()
+        showTvChoiceDialog(
+            title = "📱 Layout de Filmes e Séries",
+            items = modes.map { it.second },
+            checkedIndex = checked,
+            negativeLabel = "← Voltar",
+            onNegative = { openSettingsPanel() }
+        ) { which ->
+            AppSettingsManager.setLayoutMode(this, modes[which].first)
+            Toast.makeText(this, "Layout alterado: ${modes[which].second}", Toast.LENGTH_SHORT).show()
+            openSettingsPanel()
+        }
     }
 
     private fun openStreamFormatDialog() {
@@ -1474,16 +2024,17 @@ class HomeActivity : AppCompatActivity() {
         )
         val current = AppSettingsManager.getStreamFormat(this)
         val checked = formats.indexOfFirst { it.first == current }.coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("📡 Formato de Stream Ao Vivo")
-            .setSingleChoiceItems(formats.map { it.second }.toTypedArray(), checked) { d, which ->
-                AppSettingsManager.setStreamFormat(this, formats[which].first)
-                Toast.makeText(this, "Formato definido: ${AppSettingsManager.getStreamFormatLabel(this)}", Toast.LENGTH_SHORT).show()
-                d.dismiss()
-                openSettingsPanel()
-            }
-            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
-            .show()
+        showTvChoiceDialog(
+            title = "📡 Formato de Stream Ao Vivo",
+            items = formats.map { it.second },
+            checkedIndex = checked,
+            negativeLabel = "← Voltar",
+            onNegative = { openSettingsPanel() }
+        ) { which ->
+            AppSettingsManager.setStreamFormat(this, formats[which].first)
+            Toast.makeText(this, "Formato definido: ${AppSettingsManager.getStreamFormatLabel(this)}", Toast.LENGTH_SHORT).show()
+            openSettingsPanel()
+        }
     }
 
     private fun openPlayerModeDialog() {
@@ -1495,16 +2046,17 @@ class HomeActivity : AppCompatActivity() {
         )
         val current = AppSettingsManager.getPlayerMode(this)
         val checked = players.indexOfFirst { it.first == current }.coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("🎬 Player de Vídeo")
-            .setSingleChoiceItems(players.map { it.second }.toTypedArray(), checked) { d, which ->
-                AppSettingsManager.setPlayerMode(this, players[which].first)
-                Toast.makeText(this, "Player definido: ${AppSettingsManager.getPlayerLabel(this)}", Toast.LENGTH_SHORT).show()
-                d.dismiss()
-                openSettingsPanel()
-            }
-            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
-            .show()
+        showTvChoiceDialog(
+            title = "🎬 Player de Vídeo",
+            items = players.map { it.second },
+            checkedIndex = checked,
+            negativeLabel = "← Voltar",
+            onNegative = { openSettingsPanel() }
+        ) { which ->
+            AppSettingsManager.setPlayerMode(this, players[which].first)
+            Toast.makeText(this, "Player definido: ${AppSettingsManager.getPlayerLabel(this)}", Toast.LENGTH_SHORT).show()
+            openSettingsPanel()
+        }
     }
 
     private fun openMultiListSwitcher() {
@@ -1522,11 +2074,14 @@ class HomeActivity : AppCompatActivity() {
                 Toast.makeText(this@HomeActivity, "Nenhuma lista vinculada ao MAC $mac.", Toast.LENGTH_LONG).show()
                 return@launch
             }
-            val names = list.map { "${it.nomeLista} (${it.tipo})" }.toTypedArray()
-            AlertDialog.Builder(this@HomeActivity)
-                .setTitle("Multi-listas (MAC: $mac)")
-                .setItems(names) { _, which -> switchToPlaylist(list[which]) }
-                .show()
+            val names = list.map { "${it.nomeLista} (${it.tipo})" }
+            showTvChoiceDialog(
+                title = "📋 Multi-listas (MAC: $mac)",
+                items = names,
+                negativeLabel = "✕ Fechar"
+            ) { which ->
+                switchToPlaylist(list[which])
+            }
         }
     }
 

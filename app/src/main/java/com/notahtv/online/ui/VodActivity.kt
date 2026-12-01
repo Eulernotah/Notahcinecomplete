@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -132,8 +133,12 @@ class VodActivity : AppCompatActivity() {
             .centerCrop()
             .into(posterView)
 
+        root.clipChildren = false
+        root.clipToPadding = false
         val rightCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -153,6 +158,7 @@ class VodActivity : AppCompatActivity() {
         }
 
         val plotScroll = ScrollView(this).apply {
+            isFocusable = false
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(92)
@@ -168,11 +174,14 @@ class VodActivity : AppCompatActivity() {
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(4), dp(6), dp(4), dp(6))
         }
 
         var dialogRef: AlertDialog? = null
 
-        val btnPlay = createActionButton("▶ Assistir Agora", "#E50914", Color.WHITE) {
+        val btnPlay = createActionButton("▶ Assistir Agora", "#B91C1C", "#FF1E2D", Color.WHITE) {
             dialogRef?.dismiss()
             playMovie(item)
         }
@@ -180,7 +189,8 @@ class VodActivity : AppCompatActivity() {
         var isFav = UserLibraryManager.isMovieFavorite(this, item.id)
         val btnFav = createActionButton(
             if (isFav) "★ Nos Favoritos" else "⭐ Favoritar",
-            if (isFav) "#EAB308" else "#1E293B",
+            if (isFav) "#CA8A04" else "#1E293B",
+            if (isFav) "#FACC15" else "#EA580C",
             if (isFav) Color.parseColor("#0F172A") else Color.WHITE
         ) {}
 
@@ -190,7 +200,11 @@ class VodActivity : AppCompatActivity() {
                 SavedMovieItem(item.id, item.title, item.imageUrl.orEmpty(), item.extension)
             )
             btnFav.text = if (isFav) "★ Nos Favoritos" else "⭐ Favoritar"
-            btnFav.background = makePillBg(if (isFav) "#EAB308" else "#1E293B")
+            btnFav.background = makeFocusablePillBg(
+                normalHex = if (isFav) "#CA8A04" else "#1E293B",
+                focusedHex = if (isFav) "#FACC15" else "#EA580C",
+                normalStrokeHex = if (isFav) "#FDE047" else "#64748B"
+            )
             btnFav.setTextColor(if (isFav) Color.parseColor("#0F172A") else Color.WHITE)
             Toast.makeText(
                 this,
@@ -201,6 +215,11 @@ class VodActivity : AppCompatActivity() {
                 loadVirtualCategory(CAT_FAVORITES)
             }
         }
+
+        btnPlay.nextFocusRightId = btnFav.id
+        btnPlay.nextFocusLeftId = btnPlay.id
+        btnFav.nextFocusLeftId = btnPlay.id
+        btnFav.nextFocusRightId = btnFav.id
 
         btnRow.addView(btnPlay)
         btnRow.addView(btnFav)
@@ -218,8 +237,10 @@ class VodActivity : AppCompatActivity() {
             .setCancelable(true)
             .create()
 
+        dialogRef.setOnShowListener {
+            btnPlay.post { btnPlay.requestFocus() }
+        }
         dialogRef.show()
-        btnPlay.requestFocus()
 
         // Carrega sinopse, nota IMDb, gênero e duração direto da API Xtream
         lifecycleScope.launch {
@@ -269,28 +290,52 @@ class VodActivity : AppCompatActivity() {
         }
     }
 
-    private fun makePillBg(hexColor: String): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(10).toFloat()
-        setColor(Color.parseColor(hexColor))
-        setStroke(dp(1), Color.parseColor("#64748B"))
+    private fun makeFocusablePillBg(
+        normalHex: String,
+        focusedHex: String,
+        normalStrokeHex: String = "#64748B"
+    ): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(Color.parseColor(focusedHex))
+            setStroke(dp(3), Color.WHITE)
+        }
+        val normal = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(Color.parseColor(normalHex))
+            setStroke(dp(1), Color.parseColor(normalStrokeHex))
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
     }
 
-    private fun createActionButton(label: String, bgHex: String, textColor: Int, onClick: () -> Unit): TextView {
+    private fun createActionButton(
+        label: String,
+        normalHex: String,
+        focusedHex: String,
+        textColor: Int,
+        onClick: () -> Unit
+    ): TextView {
         return TextView(this).apply {
+            id = View.generateViewId()
             text = label
             setTextColor(textColor)
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            background = makePillBg(bgHex)
+            background = makeFocusablePillBg(normalHex, focusedHex)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             isFocusable = true
+            isFocusableInTouchMode = false
             isClickable = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(10) }
+            ).apply { marginEnd = dp(12) }
             setOnClickListener { onClick() }
-        }
+        }.also { FocusAnimator.attach(it, scale = 1.07f) }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
