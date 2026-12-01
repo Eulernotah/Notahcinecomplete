@@ -6,6 +6,7 @@ import com.google.gson.annotations.SerializedName
 import com.notahtv.online.config.DnsConfig
 import com.notahtv.online.config.PanelConfigData
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -44,46 +45,72 @@ data class AutoTestResult(
 
 object PanelApi {
 
+    // Timeouts mais altos para suportar cold-start e redirects do Google Apps Script em TV Boxes
     private val client = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val gson = Gson()
 
     /**
-     * Consulta listas vinculadas somente pelo endereço MAC (sem chave do dispositivo).
+     * Consulta listas vinculadas pelo endereço MAC com retry automático e normalização.
      */
     suspend fun fetchPlaylistsByMac(mac: String): MacLookupResponse =
         withContext(Dispatchers.IO) {
-            try {
-                val encMac = URLEncoder.encode(mac, "UTF-8")
-                val url = "${DnsConfig.PANEL_API_URL}?action=mac&mac=$encMac"
-                val req = Request.Builder().url(url).get().build()
-                client.newCall(req).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful || body.isBlank()) {
-                        return@withContext MacLookupResponse(false, "Erro ao consultar painel.")
+            val cleanMac = mac.trim().uppercase()
+            var lastError = "Sem conexão com o servidor de ativação. Tente novamente."
+
+            for (attempt in 1..2) {
+                try {
+                    val encMac = URLEncoder.encode(cleanMac, "UTF-8")
+                    val sep = if (DnsConfig.PANEL_API_URL.contains("?")) "&" else "?"
+                    val url = "${DnsConfig.PANEL_API_URL}${sep}action=mac&mac=$encMac&t=${System.currentTimeMillis()}"
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "Mozilla/5.0 (Android TV; NotahCineTV)")
+                        .header("Accept", "application/json")
+                        .header("Cache-Control", "no-cache")
+                        .get()
+                        .build()
+
+                    client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty().trim()
+                        if (!resp.isSuccessful || body.isBlank()) {
+                            lastError = "Servidor temporariamente indisponível (HTTP ${resp.code})."
+                        } else if (!body.startsWith("{")) {
+                            lastError = "Resposta inesperada do servidor de ativação. Tente novamente."
+                        } else {
+                            val parsed = gson.fromJson(body, MacLookupResponse::class.java)
+                            if (parsed != null) {
+                                return@withContext parsed
+                            }
+                            lastError = "Resposta inválida do servidor."
+                        }
                     }
-                    gson.fromJson(body, MacLookupResponse::class.java)
-                        ?: MacLookupResponse(false, "Resposta inválida do painel.")
+                } catch (_: Exception) {
+                    lastError = "Sem conexão com o servidor de ativação. Verifique a internet e tente novamente."
                 }
-            } catch (e: Exception) {
-                MacLookupResponse(false, "Sem conexão com o painel. Verifique sua internet.")
+                if (attempt == 1) delay(800)
             }
+
+            MacLookupResponse(false, lastError)
         }
 
     suspend fun requestAutoTest(testApiUrl: String, mac: String): AutoTestResult =
         withContext(Dispatchers.IO) {
             if (testApiUrl.isBlank()) {
-                return@withContext AutoTestResult(false, error = "Teste automático não configurado no painel.")
+                return@withContext AutoTestResult(false, error = "Teste automático indisponível no momento.")
             }
             try {
-                val jsonPayload = """{"mac":"$mac","app":"NotahTVOnline"}"""
+                val jsonPayload = """{"mac":"${mac.trim().uppercase()}","app":"NotahTVOnline"}"""
                 val req = Request.Builder()
                     .url(testApiUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Android TV; NotahCineTV)")
                     .post(jsonPayload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
 
@@ -101,7 +128,7 @@ object PanelApi {
                     if (m3u.isNotBlank() || (user.isNotBlank() && pass.isNotBlank())) {
                         AutoTestResult(true, user, pass, dns, m3u)
                     } else {
-                        AutoTestResult(false, error = "O painel de teste não retornou credenciais válidas.")
+                        AutoTestResult(false, error = "O servidor de teste não retornou credenciais válidas.")
                     }
                 }
             } catch (_: Exception) {
