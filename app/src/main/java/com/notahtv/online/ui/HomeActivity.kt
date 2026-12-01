@@ -1202,7 +1202,7 @@ class HomeActivity : AppCompatActivity() {
         val pass = session.getPassword() ?: return
 
         val loading = AlertDialog.Builder(this)
-            .setTitle("Buscando "$query"...")
+            .setTitle("Buscando '$query'...")
             .setMessage("Pesquisando em Filmes, Séries e Canais...")
             .setCancelable(true)
             .show()
@@ -1254,12 +1254,12 @@ class HomeActivity : AppCompatActivity() {
             }
 
             if (entries.isEmpty()) {
-                Toast.makeText(this@HomeActivity, "Nenhum resultado encontrado para "$query".", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@HomeActivity, "Nenhum resultado encontrado para '$query'.", Toast.LENGTH_LONG).show()
                 return@launch
             }
 
             AlertDialog.Builder(this@HomeActivity)
-                .setTitle("Resultados para "$query" (${entries.size})")
+                .setTitle("Resultados para '$query' (${entries.size})")
                 .setItems(entries.map { it.first }.toTypedArray()) { _, which ->
                     entries[which].second.invoke()
                 }
