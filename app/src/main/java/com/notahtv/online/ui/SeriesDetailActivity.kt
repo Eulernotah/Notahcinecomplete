@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.bumptech.glide.Glide
 import com.notahtv.online.R
+import com.notahtv.online.data.AppSettingsManager
 import com.notahtv.online.data.SavedSeriesItem
 import com.notahtv.online.data.SessionManager
 import com.notahtv.online.data.UserLibraryManager
@@ -95,13 +96,13 @@ class SeriesDetailActivity : AppCompatActivity() {
             val pass = session.getPassword().orEmpty()
             val url = XtreamApi.buildSeriesEpisodeUrl(dns, user, pass, ep.id, ep.containerExtension)
 
-            val intent = Intent(this, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, url)
-                putExtra(PlayerActivity.EXTRA_TITLE, "$seriesTitle - T${ep.season}E${ep.episodeNum}")
-                putExtra(PlayerActivity.EXTRA_POSTER, seriesCover)
-                putExtra(PlayerActivity.EXTRA_IS_LIVE, false)
-            }
-            startActivity(intent)
+            AppSettingsManager.openVideo(
+                context = this,
+                url = url,
+                title = "$seriesTitle - T${ep.season}E${ep.episodeNum}",
+                posterUrl = seriesCover,
+                isLive = false
+            )
         }
 
         binding.rvEpisodes.layoutManager = LinearLayoutManager(this)

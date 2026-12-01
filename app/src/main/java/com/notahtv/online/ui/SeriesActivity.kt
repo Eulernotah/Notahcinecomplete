@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.notahtv.online.R
+import com.notahtv.online.data.AppSettingsManager
 import com.notahtv.online.data.SavedSeriesItem
 import com.notahtv.online.data.SessionManager
 import com.notahtv.online.data.UserLibraryManager
@@ -49,7 +50,13 @@ class SeriesActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
 
         categoryAdapter = CategoryAdapter { category ->
-            loadCategorySeries(category.categoryId)
+            if (AppSettingsManager.isParentalEnabled(this) && AppSettingsManager.isAdultCategory(category.categoryName)) {
+                AppSettingsManager.promptParentalPin(this, "🔒 ${category.categoryName}") {
+                    loadCategorySeries(category.categoryId)
+                }
+            } else {
+                loadCategorySeries(category.categoryId)
+            }
         }
 
         posterAdapter = PosterAdapter { item ->
@@ -69,7 +76,7 @@ class SeriesActivity : AppCompatActivity() {
         binding.rvCategories.adapter = categoryAdapter
         binding.rvCategories.itemAnimator = null
 
-        binding.rvMediaGrid.layoutManager = GridLayoutManager(this, 4)
+        binding.rvMediaGrid.layoutManager = GridLayoutManager(this, AppSettingsManager.getGridColumns(this))
         binding.rvMediaGrid.adapter = posterAdapter
 
         binding.etSearch.addTextChangedListener(object : TextWatcher {
@@ -83,6 +90,7 @@ class SeriesActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        (binding.rvMediaGrid.layoutManager as? GridLayoutManager)?.spanCount = AppSettingsManager.getGridColumns(this)
         if (currentCategoryId == CAT_FAVORITES || currentCategoryId == CAT_RECENTS) {
             loadVirtualCategory(currentCategoryId)
         }
@@ -101,9 +109,11 @@ class SeriesActivity : AppCompatActivity() {
                 val recentCat = rawCategories[0].copy(categoryId = CAT_RECENTS, categoryName = "🕒 RECENTES")
                 val allCategories = listOf(favCat, recentCat) + rawCategories
 
-                val initialId = rawCategories[0].categoryId
-                categoryAdapter.submitList(allCategories, initialId)
-                loadCategorySeries(initialId)
+                val safeFirst = rawCategories.firstOrNull {
+                    !AppSettingsManager.isParentalEnabled(this@SeriesActivity) || !AppSettingsManager.isAdultCategory(it.categoryName)
+                } ?: rawCategories[0]
+                categoryAdapter.submitList(allCategories, safeFirst.categoryId)
+                loadCategorySeries(safeFirst.categoryId)
             } else {
                 binding.progressBar.visibility = View.GONE
             }

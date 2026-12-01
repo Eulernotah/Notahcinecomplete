@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.notahtv.online.R
+import com.notahtv.online.data.AppSettingsManager
 import com.notahtv.online.data.SessionManager
 import com.notahtv.online.data.XtreamApi
 import com.notahtv.online.data.model.LiveStreamItem
@@ -48,6 +49,7 @@ class LiveTvActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         session = SessionManager(this)
+        AppSettingsManager.syncToXtreamApi(this)
         kidsOnly = intent.getBooleanExtra(EXTRA_KIDS_ONLY, false)
         sportsOnly = intent.getBooleanExtra(EXTRA_SPORTS_ONLY, false)
 
@@ -58,7 +60,13 @@ class LiveTvActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
 
         categoryAdapter = CategoryAdapter { category ->
-            loadCategoryChannels(category.categoryId)
+            if (AppSettingsManager.isParentalEnabled(this) && AppSettingsManager.isAdultCategory(category.categoryName)) {
+                AppSettingsManager.promptParentalPin(this, "🔒 ${category.categoryName}") {
+                    loadCategoryChannels(category.categoryId)
+                }
+            } else {
+                loadCategoryChannels(category.categoryId)
+            }
         }
 
         channelAdapter = ChannelAdapter(
@@ -74,15 +82,16 @@ class LiveTvActivity : AppCompatActivity() {
                 })
                 val titles = ArrayList(visible.map { it.name })
 
-                startActivity(Intent(this, PlayerActivity::class.java).apply {
-                    putExtra(PlayerActivity.EXTRA_URL, urls[position])
-                    putExtra(PlayerActivity.EXTRA_TITLE, channel.name)
-                    putExtra(PlayerActivity.EXTRA_POSTER, channel.streamIcon.orEmpty())
-                    putExtra(PlayerActivity.EXTRA_IS_LIVE, true)
-                    putStringArrayListExtra(PlayerActivity.EXTRA_PLAYLIST_URLS, urls)
-                    putStringArrayListExtra(PlayerActivity.EXTRA_PLAYLIST_TITLES, titles)
-                    putExtra(PlayerActivity.EXTRA_PLAYLIST_INDEX, position)
-                })
+                AppSettingsManager.openVideo(
+                    context = this,
+                    url = urls[position],
+                    title = channel.name,
+                    posterUrl = channel.streamIcon.orEmpty(),
+                    isLive = true,
+                    playlistUrls = urls,
+                    playlistTitles = titles,
+                    playlistIndex = position
+                )
             }
         )
 
@@ -166,8 +175,15 @@ class LiveTvActivity : AppCompatActivity() {
             }
 
             if (categories.isNotEmpty()) {
-                categoryAdapter.submitList(categories, categories[0].categoryId)
-                loadCategoryChannels(categories[0].categoryId)
+                val safeFirst = categories.firstOrNull {
+                    !AppSettingsManager.isParentalEnabled(this@LiveTvActivity) || !AppSettingsManager.isAdultCategory(it.categoryName)
+                } ?: categories[0]
+                categoryAdapter.submitList(categories, safeFirst.categoryId)
+                if (!AppSettingsManager.isParentalEnabled(this@LiveTvActivity) || !AppSettingsManager.isAdultCategory(safeFirst.categoryName)) {
+                    loadCategoryChannels(safeFirst.categoryId)
+                } else {
+                    binding.progressBar.visibility = View.GONE
+                }
             } else {
                 binding.progressBar.visibility = View.GONE
             }

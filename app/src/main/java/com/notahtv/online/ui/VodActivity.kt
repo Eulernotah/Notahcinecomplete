@@ -24,6 +24,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.notahtv.online.R
+import com.notahtv.online.data.AppSettingsManager
 import com.notahtv.online.data.SavedMovieItem
 import com.notahtv.online.data.SessionManager
 import com.notahtv.online.data.UserLibraryManager
@@ -74,7 +75,13 @@ class VodActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
 
         categoryAdapter = CategoryAdapter { category ->
-            loadCategoryMovies(category.categoryId)
+            if (AppSettingsManager.isParentalEnabled(this) && AppSettingsManager.isAdultCategory(category.categoryName)) {
+                AppSettingsManager.promptParentalPin(this, "🔒 ${category.categoryName}") {
+                    loadCategoryMovies(category.categoryId)
+                }
+            } else {
+                loadCategoryMovies(category.categoryId)
+            }
         }
 
         posterAdapter = PosterAdapter { item ->
@@ -85,7 +92,7 @@ class VodActivity : AppCompatActivity() {
         binding.rvCategories.adapter = categoryAdapter
         binding.rvCategories.itemAnimator = null
 
-        binding.rvMediaGrid.layoutManager = GridLayoutManager(this, 4)
+        binding.rvMediaGrid.layoutManager = GridLayoutManager(this, AppSettingsManager.getGridColumns(this))
         binding.rvMediaGrid.adapter = posterAdapter
 
         binding.etSearch.addTextChangedListener(object : TextWatcher {
@@ -99,6 +106,7 @@ class VodActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        (binding.rvMediaGrid.layoutManager as? GridLayoutManager)?.spanCount = AppSettingsManager.getGridColumns(this)
         if (currentCategoryId == CAT_FAVORITES || currentCategoryId == CAT_RECENTS) {
             loadVirtualCategory(currentCategoryId)
         }
@@ -298,12 +306,13 @@ class VodActivity : AppCompatActivity() {
         val pass = session.getPassword().orEmpty()
         val url = XtreamApi.buildVodStreamUrl(dns, user, pass, item.id, item.extension)
 
-        startActivity(Intent(this, PlayerActivity::class.java).apply {
-            putExtra(PlayerActivity.EXTRA_URL, url)
-            putExtra(PlayerActivity.EXTRA_TITLE, item.title)
-            putExtra(PlayerActivity.EXTRA_POSTER, item.imageUrl.orEmpty())
-            putExtra(PlayerActivity.EXTRA_IS_LIVE, false)
-        })
+        AppSettingsManager.openVideo(
+            context = this,
+            url = url,
+            title = item.title,
+            posterUrl = item.imageUrl.orEmpty(),
+            isLive = false
+        )
     }
 
     private fun loadCategories() {
@@ -319,9 +328,11 @@ class VodActivity : AppCompatActivity() {
                 val recentCat = rawCategories[0].copy(categoryId = CAT_RECENTS, categoryName = "🕒 RECENTES")
                 val allCategories = listOf(favCat, recentCat) + rawCategories
 
-                val initialId = rawCategories[0].categoryId
-                categoryAdapter.submitList(allCategories, initialId)
-                loadCategoryMovies(initialId)
+                val safeFirst = rawCategories.firstOrNull {
+                    !AppSettingsManager.isParentalEnabled(this@VodActivity) || !AppSettingsManager.isAdultCategory(it.categoryName)
+                } ?: rawCategories[0]
+                categoryAdapter.submitList(allCategories, safeFirst.categoryId)
+                loadCategoryMovies(safeFirst.categoryId)
             } else {
                 binding.progressBar.visibility = View.GONE
             }

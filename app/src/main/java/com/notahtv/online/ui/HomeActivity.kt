@@ -27,6 +27,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.notahtv.online.R
 import com.notahtv.online.config.DnsConfig
+import com.notahtv.online.data.AppSettingsManager
 import com.notahtv.online.data.CatalogCache
 import com.notahtv.online.data.DeviceIdentity
 import com.notahtv.online.data.M3uParser
@@ -190,8 +191,10 @@ class HomeActivity : AppCompatActivity() {
             }
         }
 
+        AppSettingsManager.syncToXtreamApi(this)
         applyRemoteBranding()
         updateHeaderInfo()
+        attachSettingsHeaderButton()
         binding.tabHome.isSelected = true
 
         FocusAnimator.attach(
@@ -231,13 +234,14 @@ class HomeActivity : AppCompatActivity() {
 
     private fun setupRecyclerRows() {
         continueAdapter = ContinueRowAdapter { item ->
-            startActivity(Intent(this, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, item.url)
-                putExtra(PlayerActivity.EXTRA_TITLE, item.title)
-                putExtra(PlayerActivity.EXTRA_POSTER, item.posterUrl)
-                putExtra(PlayerActivity.EXTRA_IS_LIVE, item.isLive)
-                putExtra(PlayerActivity.EXTRA_RESUME_MS, item.positionMs)
-            })
+            AppSettingsManager.openVideo(
+                context = this,
+                url = item.url,
+                title = item.title,
+                posterUrl = item.posterUrl,
+                isLive = item.isLive,
+                resumeMs = item.positionMs
+            )
         }
         binding.rvHomeContinue.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.rvHomeContinue.adapter = continueAdapter
@@ -260,15 +264,16 @@ class HomeActivity : AppCompatActivity() {
             val pass = session.getPassword().orEmpty()
             val urls = ArrayList(list.map { XtreamApi.buildLiveStreamUrl(dns, user, pass, it.streamId) })
             val titles = ArrayList(list.map { it.name })
-            startActivity(Intent(this, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, urls[pos])
-                putExtra(PlayerActivity.EXTRA_TITLE, ch.name)
-                putExtra(PlayerActivity.EXTRA_POSTER, ch.streamIcon.orEmpty())
-                putExtra(PlayerActivity.EXTRA_IS_LIVE, true)
-                putStringArrayListExtra(PlayerActivity.EXTRA_PLAYLIST_URLS, urls)
-                putStringArrayListExtra(PlayerActivity.EXTRA_PLAYLIST_TITLES, titles)
-                putExtra(PlayerActivity.EXTRA_PLAYLIST_INDEX, pos)
-            })
+            AppSettingsManager.openVideo(
+                context = this,
+                url = urls[pos],
+                title = ch.name,
+                posterUrl = ch.streamIcon.orEmpty(),
+                isLive = true,
+                playlistUrls = urls,
+                playlistTitles = titles,
+                playlistIndex = pos
+            )
         }
         binding.rvHomeLive.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.rvHomeLive.adapter = liveAdapter
@@ -1000,12 +1005,13 @@ class HomeActivity : AppCompatActivity() {
         val user = session.getUsername().orEmpty()
         val pass = session.getPassword().orEmpty()
         val url = XtreamApi.buildVodStreamUrl(dns, user, pass, item.id, item.extension)
-        startActivity(Intent(this, PlayerActivity::class.java).apply {
-            putExtra(PlayerActivity.EXTRA_URL, url)
-            putExtra(PlayerActivity.EXTRA_TITLE, item.title)
-            putExtra(PlayerActivity.EXTRA_POSTER, item.imageUrl)
-            putExtra(PlayerActivity.EXTRA_IS_LIVE, false)
-        })
+        AppSettingsManager.openVideo(
+            context = this,
+            url = url,
+            title = item.title,
+            posterUrl = item.imageUrl,
+            isLive = false
+        )
     }
 
     private fun optCleanString(obj: JSONObject, vararg keys: String): String {
@@ -1115,6 +1121,272 @@ class HomeActivity : AppCompatActivity() {
         val listName = session.getPlaylistName()
         val mac = DeviceIdentity.getMac(this)
         binding.tvAccountInfo.text = "$listName  •  MAC: $mac"
+    }
+
+    private fun attachSettingsHeaderButton() {
+        val headerParent = binding.btnSwitchList.parent as? LinearLayout ?: return
+        val btn = TextView(this).apply {
+            text = "⚙ Config"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            isFocusable = true
+            isClickable = true
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#9A6B0A"))
+                setStroke(dp(1), Color.parseColor("#F59E0B"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener { openSettingsPanel() }
+        }
+        val idx = headerParent.indexOfChild(binding.btnSwitchList).coerceAtLeast(0)
+        headerParent.addView(btn, idx)
+    }
+
+    private fun openSettingsPanel() {
+        var dialogRef: AlertDialog? = null
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+            setBackgroundColor(Color.parseColor("#0B0F1A"))
+        }
+
+        val header = TextView(this).apply {
+            text = "⚙ Configurações"
+            setTextColor(Color.WHITE)
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(14))
+        }
+        root.addView(header)
+
+        fun makeTile(title: String, subtitle: String, onClick: () -> Unit): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                isFocusable = true
+                isClickable = true
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.parseColor("#9A6B0A"))
+                    setStroke(dp(1), Color.parseColor("#F59E0B"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(dp(5), dp(5), dp(5), dp(5))
+                }
+                addView(TextView(this@HomeActivity).apply {
+                    text = title
+                    setTextColor(Color.WHITE)
+                    textSize = 13.5f
+                    setTypeface(null, Typeface.BOLD)
+                })
+                addView(TextView(this@HomeActivity).apply {
+                    text = subtitle
+                    setTextColor(Color.parseColor("#FEF3C7"))
+                    textSize = 11.5f
+                    setPadding(0, dp(3), 0, 0)
+                })
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val parentalOn = AppSettingsManager.isParentalEnabled(this)
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(makeTile(
+            "🔒 Controle Parental (+18)",
+            if (parentalOn) "Bloqueado • PIN ativo" else "Desativado"
+        ) {
+            dialogRef?.dismiss()
+            openParentalSettingsDialog()
+        })
+        row1.addView(makeTile(
+            "📱 Alterar Layout",
+            AppSettingsManager.getLayoutLabel(this)
+        ) {
+            dialogRef?.dismiss()
+            openLayoutSettingsDialog()
+        })
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(makeTile(
+            "📡 Formato de Stream",
+            AppSettingsManager.getStreamFormatLabel(this)
+        ) {
+            dialogRef?.dismiss()
+            openStreamFormatDialog()
+        })
+        row2.addView(makeTile(
+            "🎬 Player Externo",
+            AppSettingsManager.getPlayerLabel(this)
+        ) {
+            dialogRef?.dismiss()
+            openPlayerModeDialog()
+        })
+
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row3.addView(makeTile(
+            "🗑️ Limpar Histórico",
+            "Apagar Continuar Assistindo e Recentes"
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("Limpar Histórico")
+                .setMessage("Deseja apagar todo o histórico de Canais, Filmes e Séries assistidos?")
+                .setPositiveButton("Apagar") { _, _ ->
+                    WatchHistoryManager.clearAll(this)
+                    UserLibraryManager.clearRecents(this)
+                    refreshContinueWatchingRow()
+                    Toast.makeText(this, "Histórico apagado com sucesso!", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
+        row3.addView(makeTile(
+            "📋 Mudar Lista",
+            "Trocar lista vinculada ao MAC"
+        ) {
+            dialogRef?.dismiss()
+            openMultiListSwitcher()
+        })
+
+        root.addView(row1)
+        root.addView(row2)
+        root.addView(row3)
+
+        val mac = DeviceIdentity.getMac(this)
+        val devKey = DeviceIdentity.getDeviceKey(this)
+        val footer = TextView(this).apply {
+            text = "Endereço MAC: $mac\nChave do dispositivo: $devKey"
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(4))
+        }
+        root.addView(footer)
+
+        val scroll = ScrollView(this).apply { addView(root) }
+        dialogRef = AlertDialog.Builder(this)
+            .setView(scroll)
+            .setNegativeButton("Fechar", null)
+            .create()
+        dialogRef.show()
+    }
+
+    private fun openParentalSettingsDialog() {
+        val enabled = AppSettingsManager.isParentalEnabled(this)
+        val options = arrayOf(
+            if (enabled) "🔓 Desativar bloqueio +18" else "🔒 Ativar bloqueio +18 (PIN: 0000)",
+            "🔑 Alterar senha (PIN)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("🔒 Controle Parental (+18)")
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    AppSettingsManager.promptParentalPin(this, "Confirmar PIN atual") {
+                        AppSettingsManager.setParentalEnabled(this, !enabled)
+                        Toast.makeText(
+                            this,
+                            if (!enabled) "Controle Parental +18 ATIVADO!" else "Controle Parental +18 desativado.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        openSettingsPanel()
+                    }
+                } else {
+                    AppSettingsManager.promptParentalPin(this, "Digite o PIN atual (padrão: 0000)") {
+                        val input = android.widget.EditText(this).apply {
+                            hint = "Novo PIN de 4 dígitos"
+                            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                            setSingleLine(true)
+                        }
+                        AlertDialog.Builder(this)
+                            .setTitle("Definir Novo PIN")
+                            .setView(input)
+                            .setPositiveButton("Salvar") { _, _ ->
+                                val newPin = input.text.toString().trim()
+                                if (newPin.length < 4) {
+                                    Toast.makeText(this, "Digite pelo menos 4 números.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    AppSettingsManager.setParentalPin(this, newPin)
+                                    Toast.makeText(this, "Novo PIN salvo!", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .setNegativeButton("Cancelar", null)
+                            .show()
+                    }
+                }
+            }
+            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
+            .show()
+    }
+
+    private fun openLayoutSettingsDialog() {
+        val modes = listOf(
+            AppSettingsManager.LAYOUT_AUTO to "Automático (adapta TV e Celular)",
+            AppSettingsManager.LAYOUT_MOBILE_2 to "Celular (2 colunas maiores)",
+            AppSettingsManager.LAYOUT_COMPACT_3 to "Compacto (3 colunas)",
+            AppSettingsManager.LAYOUT_TV_4 to "TV / Tela Grande (4 colunas)"
+        )
+        val current = AppSettingsManager.getLayoutMode(this)
+        val checked = modes.indexOfFirst { it.first == current }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("📱 Layout de Filmes e Séries")
+            .setSingleChoiceItems(modes.map { it.second }.toTypedArray(), checked) { d, which ->
+                AppSettingsManager.setLayoutMode(this, modes[which].first)
+                Toast.makeText(this, "Layout alterado: ${modes[which].second}", Toast.LENGTH_SHORT).show()
+                d.dismiss()
+                openSettingsPanel()
+            }
+            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
+            .show()
+    }
+
+    private fun openStreamFormatDialog() {
+        val formats = listOf(
+            AppSettingsManager.FORMAT_HLS to "HLS (.m3u8) — mais estável em Wi-Fi/4G",
+            AppSettingsManager.FORMAT_MPEGTS to "MPEG-TS (.ts) — troca de canal mais rápida"
+        )
+        val current = AppSettingsManager.getStreamFormat(this)
+        val checked = formats.indexOfFirst { it.first == current }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("📡 Formato de Stream Ao Vivo")
+            .setSingleChoiceItems(formats.map { it.second }.toTypedArray(), checked) { d, which ->
+                AppSettingsManager.setStreamFormat(this, formats[which].first)
+                Toast.makeText(this, "Formato definido: ${AppSettingsManager.getStreamFormatLabel(this)}", Toast.LENGTH_SHORT).show()
+                d.dismiss()
+                openSettingsPanel()
+            }
+            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
+            .show()
+    }
+
+    private fun openPlayerModeDialog() {
+        val players = listOf(
+            AppSettingsManager.PLAYER_INTERNAL to "Player Interno (Padrão)",
+            AppSettingsManager.PLAYER_VLC to "VLC Player (externo)",
+            AppSettingsManager.PLAYER_MX to "MX Player (externo)",
+            AppSettingsManager.PLAYER_ASK to "Escolher player ao abrir vídeo"
+        )
+        val current = AppSettingsManager.getPlayerMode(this)
+        val checked = players.indexOfFirst { it.first == current }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("🎬 Player de Vídeo")
+            .setSingleChoiceItems(players.map { it.second }.toTypedArray(), checked) { d, which ->
+                AppSettingsManager.setPlayerMode(this, players[which].first)
+                Toast.makeText(this, "Player definido: ${AppSettingsManager.getPlayerLabel(this)}", Toast.LENGTH_SHORT).show()
+                d.dismiss()
+                openSettingsPanel()
+            }
+            .setNegativeButton("Voltar") { _, _ -> openSettingsPanel() }
+            .show()
     }
 
     private fun openMultiListSwitcher() {
