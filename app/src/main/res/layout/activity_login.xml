@@ -18,7 +18,7 @@
         android:orientation="horizontal"
         android:padding="20dp">
 
-        <!-- PAINEL ESQUERDO: ACESSO POR MAC (100% VISÍVEL LADO A LADO) -->
+        <!-- PAINEL ESQUERDO: ACESSO POR MAC (SEM EXPOR LINK DO PAINEL) -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -82,7 +82,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:gravity="center"
-                android:text="Painel: sites.google.com/view/notahtv"
+                android:text="Envie este MAC ao suporte para ativação"
                 android:textColor="@color/notah_text_muted"
                 android:textSize="11sp" />
 
