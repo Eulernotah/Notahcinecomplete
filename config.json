@@ -12,17 +12,34 @@
     {
       "titulo": "Doramas Mais Assistidos",
       "tipo": "series",
-      "palavras_chave": ["dorama", "coreano", "k-drama", "asia"]
+      "palavras_chave": [
+        "dorama",
+        "coreano",
+        "k-drama",
+        "asia"
+      ]
     },
     {
       "titulo": "Marvel & DC Mais Assistidos",
       "tipo": "filmes",
-      "palavras_chave": ["marvel", "vingadores", "homem-aranha", "batman", "superman", "liga da justica", "dc"]
+      "palavras_chave": [
+        "marvel",
+        "vingadores",
+        "homem-aranha",
+        "batman",
+        "superman",
+        "liga da justica",
+        "dc"
+      ]
     },
     {
       "titulo": "Comédias Mais Assistidas",
       "tipo": "filmes",
-      "palavras_chave": ["comédia", "comedia", "comedy"]
+      "palavras_chave": [
+        "comédia",
+        "comedia",
+        "comedy"
+      ]
     }
   ],
   "popup": {
@@ -32,5 +49,21 @@
     "mensagem": "Confira as novidades do NOTAH CINE TV!",
     "imagem_url": "",
     "mostrar_uma_vez": true
-  }
+  },
+  "kids_excluir": [
+    "ppv",
+    "disney+",
+    "disney plus",
+    "esporte",
+    "esportes",
+    "sport",
+    "sports",
+    "futebol",
+    "espn",
+    "premiere",
+    "combate",
+    "ufc",
+    "nba",
+    "nfl"
+  ]
 }
