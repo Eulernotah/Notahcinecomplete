@@ -283,9 +283,13 @@ object XtreamApi {
         }
     }
 
+    @Volatile
+    var liveStreamFormat: String = "m3u8"
+
     fun buildLiveStreamUrl(dns: String, user: String, pass: String, streamId: Int): String {
         val base = DnsConfig.normalizeDns(dns)
-        return "$base/live/$user/$pass/$streamId.m3u8"
+        val ext = if (liveStreamFormat == "ts") "ts" else "m3u8"
+        return "$base/live/$user/$pass/$streamId.$ext"
     }
 
     fun buildVodStreamUrl(

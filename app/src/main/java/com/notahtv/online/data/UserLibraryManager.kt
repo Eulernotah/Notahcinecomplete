@@ -95,6 +95,13 @@ object UserLibraryManager {
         saveSeries(context, KEY_RECENT_SERIES, current.take(MAX_RECENTS))
     }
 
+    fun clearRecents(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_RECENT_MOVIES)
+            .remove(KEY_RECENT_SERIES)
+            .apply()
+    }
+
     // ==================== SERIALIZAÇÃO JSON ====================
 
     private fun readMovies(context: Context, key: String): List<SavedMovieItem> {
