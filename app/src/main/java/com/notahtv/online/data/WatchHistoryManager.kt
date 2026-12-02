@@ -21,6 +21,36 @@ object WatchHistoryManager {
     private const val MAX_ITEMS = 30
     private val gson = Gson()
 
+    private val EPISODE_SUFFIX_REGEX = Regex(
+        """(?i)(?:\s*[-–|]\s*|\s+)(?:[ts]\s*(\d{1,2})\s*e\s*(\d{1,3})|temporada\s*(\d{1,2})\s*.*?(?:ep(?:is[oó]dio)?\.?\s*(\d{1,3}))).*$"""
+    )
+
+    fun extractSeriesKey(title: String, url: String, isLive: Boolean): String? {
+        if (isLive) return null
+        val match = EPISODE_SUFFIX_REGEX.find(title)
+        if (match != null) {
+            val base = title.substring(0, match.range.first).trim().lowercase()
+            if (base.isNotBlank()) return base
+        }
+        if (url.lowercase().contains("/series/")) {
+            val base = title.substringBefore(" - T").substringBefore(" - S").trim().lowercase()
+            if (base.isNotBlank()) return base
+        }
+        return null
+    }
+
+    fun formatDisplayTitle(title: String): String {
+        val match = EPISODE_SUFFIX_REGEX.find(title) ?: return title
+        val season = match.groupValues[1].ifBlank { match.groupValues[3] }
+        val ep = match.groupValues[2].ifBlank { match.groupValues[4] }
+        val base = title.substring(0, match.range.first).trim()
+        return if (season.isNotBlank() && ep.isNotBlank() && base.isNotBlank()) {
+            "T${season}•E${ep} $base"
+        } else {
+            title
+        }
+    }
+
     fun saveProgress(
         context: Context,
         url: String,
@@ -32,7 +62,12 @@ object WatchHistoryManager {
     ) {
         if (url.isBlank() || title.isBlank()) return
         val current = getHistory(context).toMutableList()
-        current.removeAll { it.url == url }
+        val newSeriesKey = extractSeriesKey(title, url, isLive)
+
+        current.removeAll { existing ->
+            existing.url == url ||
+                (newSeriesKey != null && extractSeriesKey(existing.title, existing.url, existing.isLive) == newSeriesKey)
+        }
 
         // Se já passou de 95% do filme/episódio, reseta para o início (0) para poder rever
         val cleanPos = if (!isLive && durationMs > 0 && positionMs > (durationMs * 0.95).toLong()) {
@@ -64,12 +99,23 @@ object WatchHistoryManager {
     fun getHistory(context: Context): List<WatchHistoryItem> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_LIST, null) ?: return emptyList()
-        return try {
+        val parsed: List<WatchHistoryItem> = try {
             val type = object : TypeToken<List<WatchHistoryItem>>() {}.type
             gson.fromJson(raw, type) ?: emptyList()
         } catch (_: Exception) {
             emptyList()
         }
+
+        // Mantém apenas o último episódio de cada série (mesmo para históricos antigos)
+        val seenSeries = HashSet<String>()
+        val result = ArrayList<WatchHistoryItem>(parsed.size)
+        for (item in parsed) {
+            val key = extractSeriesKey(item.title, item.url, item.isLive)
+            if (key == null || seenSeries.add(key)) {
+                result.add(item)
+            }
+        }
+        return result
     }
 
     fun findSavedPosition(context: Context, url: String): Long {
