@@ -12,6 +12,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.notahtv.online.R
 import com.notahtv.online.data.WatchHistoryItem
+import com.notahtv.online.data.AppSettingsManager
+import com.notahtv.online.data.UserLibraryManager
 import com.notahtv.online.data.WatchHistoryManager
 import com.notahtv.online.databinding.ActivityContinueWatchingBinding
 import com.notahtv.online.databinding.ItemContinueWatchingBinding
@@ -43,13 +45,49 @@ class ContinueWatchingActivity : AppCompatActivity() {
         }
 
         adapter = HistoryAdapter { item ->
-            startActivity(Intent(this, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, item.url)
-                putExtra(PlayerActivity.EXTRA_TITLE, item.title)
-                putExtra(PlayerActivity.EXTRA_POSTER, item.posterUrl)
-                putExtra(PlayerActivity.EXTRA_IS_LIVE, item.isLive)
-                putExtra(PlayerActivity.EXTRA_RESUME_MS, item.positionMs)
-            })
+            val seriesKey = WatchHistoryManager.extractSeriesKey(item.title, item.url, item.isLive)
+            val matchedSeries = if (seriesKey != null) {
+                (UserLibraryManager.getRecentSeries(this) + UserLibraryManager.getFavoriteSeries(this)).firstOrNull {
+                    val t = it.title.trim().lowercase()
+                    t == seriesKey || t.contains(seriesKey) || seriesKey.contains(t)
+                }
+            } else null
+
+            if (matchedSeries != null) {
+                val epLabel = WatchHistoryManager.formatDisplayTitle(item.title)
+                AlertDialog.Builder(this)
+                    .setTitle("📺 ${matchedSeries.title}")
+                    .setItems(arrayOf("📂 Ver todos os episódios da série", "▶ Continuar $epLabel")) { _, which ->
+                        if (which == 0) {
+                            startActivity(Intent(this, SeriesDetailActivity::class.java).apply {
+                                putExtra(SeriesDetailActivity.EXTRA_SERIES_ID, matchedSeries.id)
+                                putExtra(SeriesDetailActivity.EXTRA_SERIES_TITLE, matchedSeries.title)
+                                putExtra(SeriesDetailActivity.EXTRA_SERIES_COVER, matchedSeries.imageUrl)
+                                putExtra(SeriesDetailActivity.EXTRA_SERIES_PLOT, matchedSeries.plot)
+                            })
+                        } else {
+                            AppSettingsManager.openVideo(
+                                context = this,
+                                url = item.url,
+                                title = item.title,
+                                posterUrl = item.posterUrl,
+                                isLive = item.isLive,
+                                resumeMs = item.positionMs
+                            )
+                        }
+                    }
+                    .setNegativeButton("Fechar", null)
+                    .show()
+            } else {
+                AppSettingsManager.openVideo(
+                    context = this,
+                    url = item.url,
+                    title = item.title,
+                    posterUrl = item.posterUrl,
+                    isLive = item.isLive,
+                    resumeMs = item.positionMs
+                )
+            }
         }
 
         binding.rvHistory.layoutManager = GridLayoutManager(this, 5)
@@ -87,7 +125,7 @@ class ContinueWatchingActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            holder.binding.tvTitle.text = item.title
+            holder.binding.tvTitle.text = WatchHistoryManager.formatDisplayTitle(item.title)
 
             Glide.with(holder.itemView.context)
                 .load(item.posterUrl)

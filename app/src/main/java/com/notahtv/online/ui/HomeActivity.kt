@@ -247,14 +247,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun setupRecyclerRows() {
         continueAdapter = ContinueRowAdapter { item ->
-            AppSettingsManager.openVideo(
-                context = this,
-                url = item.url,
-                title = item.title,
-                posterUrl = item.posterUrl,
-                isLive = item.isLive,
-                resumeMs = item.positionMs
-            )
+            handleContinueItemClick(item)
         }
         binding.rvHomeContinue.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.rvHomeContinue.adapter = continueAdapter
@@ -290,6 +283,55 @@ class HomeActivity : AppCompatActivity() {
         }
         binding.rvHomeLive.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.rvHomeLive.adapter = liveAdapter
+    }
+
+    private fun handleContinueItemClick(item: WatchHistoryItem) {
+        val seriesKey = WatchHistoryManager.extractSeriesKey(item.title, item.url, item.isLive)
+        if (seriesKey != null) {
+            val savedPool = UserLibraryManager.getRecentSeries(this) + UserLibraryManager.getFavoriteSeries(this)
+            val matchedSeries = savedPool.firstOrNull {
+                val t = it.title.trim().lowercase()
+                t == seriesKey || t.contains(seriesKey) || seriesKey.contains(t)
+            }
+            if (matchedSeries != null) {
+                val epLabel = WatchHistoryManager.formatDisplayTitle(item.title)
+                showTvChoiceDialog(
+                    title = "📺 ${matchedSeries.title}",
+                    items = listOf(
+                        "📂 Ver todos os episódios da série",
+                        "▶ Continuar $epLabel"
+                    ),
+                    negativeLabel = "✕ Fechar"
+                ) { which ->
+                    if (which == 0) {
+                        startActivity(Intent(this, SeriesDetailActivity::class.java).apply {
+                            putExtra(SeriesDetailActivity.EXTRA_SERIES_ID, matchedSeries.id)
+                            putExtra(SeriesDetailActivity.EXTRA_SERIES_TITLE, matchedSeries.title)
+                            putExtra(SeriesDetailActivity.EXTRA_SERIES_COVER, matchedSeries.imageUrl)
+                            putExtra(SeriesDetailActivity.EXTRA_SERIES_PLOT, matchedSeries.plot)
+                        })
+                    } else {
+                        AppSettingsManager.openVideo(
+                            context = this,
+                            url = item.url,
+                            title = item.title,
+                            posterUrl = item.posterUrl,
+                            isLive = item.isLive,
+                            resumeMs = item.positionMs
+                        )
+                    }
+                }
+                return
+            }
+        }
+        AppSettingsManager.openVideo(
+            context = this,
+            url = item.url,
+            title = item.title,
+            posterUrl = item.posterUrl,
+            isLive = item.isLive,
+            resumeMs = item.positionMs
+        )
     }
 
     private fun setupNavigationClicks() {
@@ -2150,7 +2192,7 @@ class HomeActivity : AppCompatActivity() {
             VH(ItemRecentPosterBinding.inflate(LayoutInflater.from(parent.context), parent, false))
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            holder.binding.tvRecentTitle.text = item.title
+            holder.binding.tvRecentTitle.text = WatchHistoryManager.formatDisplayTitle(item.title)
             Glide.with(holder.itemView.context)
                 .load(item.posterUrl)
                 .placeholder(R.drawable.logo_notah)
