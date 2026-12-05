@@ -50,7 +50,9 @@ data class LiveStreamItem(
     @SerializedName("category_id")
     val categoryId: String? = null,
     @SerializedName("epg_channel_id")
-    val epgChannelId: String? = null
+    val epgChannelId: String? = null,
+    @SerializedName("added")
+    val added: String? = null
 )
 
 data class ShortEpgResponse(
@@ -87,7 +89,9 @@ data class VodStreamItem(
     @SerializedName("container_extension")
     val containerExtension: String? = "mp4",
     @SerializedName("rating")
-    val rating: String? = null
+    val rating: String? = null,
+    @SerializedName("added")
+    val added: String? = null
 )
 
 data class SeriesItem(
@@ -102,7 +106,9 @@ data class SeriesItem(
     @SerializedName("plot")
     val plot: String? = null,
     @SerializedName("rating")
-    val rating: String? = null
+    val rating: String? = null,
+    @SerializedName("last_modified")
+    val lastModified: String? = null
 )
 
 data class SeriesInfoResponse(
