@@ -210,7 +210,7 @@ class HomeActivity : AppCompatActivity() {
             }
         }
         FocusAnimator.attach(
-            binding.tabHome, binding.tabLive, binding.tabMovies, binding.tabSeries,
+            binding.tabHome, binding.tabLatest, binding.tabLive, binding.tabMovies, binding.tabSeries,
             binding.tabKids, binding.tabAnime, binding.tabSports, binding.tabContinue,
             binding.heroLeftCard, binding.heroRightCard,
             binding.btnStreamNetflix, binding.btnStreamPrime, binding.btnStreamDisney,
@@ -336,6 +336,10 @@ class HomeActivity : AppCompatActivity() {
 
     private fun setupNavigationClicks() {
         binding.tabHome.setOnClickListener { binding.scrollHome.smoothScrollTo(0, 0) }
+        binding.tabLatest.setOnClickListener {
+            if (session.isM3uMode()) openM3u("ÚLTIMOS ADICIONADOS", null, false)
+            else startActivity(Intent(this, LatestAddedActivity::class.java))
+        }
         binding.tabLive.setOnClickListener {
             if (session.isM3uMode()) openM3u("TV AO VIVO", null, false)
             else startActivity(Intent(this, LiveTvActivity::class.java))
@@ -1349,15 +1353,15 @@ class HomeActivity : AppCompatActivity() {
             v.nextFocusDownId = binding.tabHome.id
         }
         val tabs = listOf(
-            binding.tabHome, binding.tabLive, binding.tabMovies, binding.tabSeries,
+            binding.tabHome, binding.tabLatest, binding.tabLive, binding.tabMovies, binding.tabSeries,
             binding.tabKids, binding.tabAnime, binding.tabSports, binding.tabContinue
         )
         val defaultUpId = searchBtn?.id ?: configBtn?.id ?: binding.btnSwitchList.id
         tabs.forEachIndexed { idx, tab ->
             tab.nextFocusUpId = when {
-                idx <= 3 -> defaultUpId
-                idx == 4 && configBtn != null -> configBtn.id
-                idx == 5 -> binding.btnSwitchList.id
+                idx <= 4 -> defaultUpId
+                idx == 5 && configBtn != null -> configBtn.id
+                idx == 6 -> binding.btnSwitchList.id
                 else -> binding.btnLogout.id
             }
             tab.nextFocusLeftId = if (idx > 0) tabs[idx - 1].id else tab.id
