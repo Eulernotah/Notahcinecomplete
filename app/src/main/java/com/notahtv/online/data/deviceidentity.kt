@@ -61,7 +61,12 @@ object DeviceIdentity {
             return "WV_$widevineId"
         }
 
-        // 2) Fallback para TV Boxes muito antigas sem Widevine: assinatura física do hardware
+        // 2) Fallback para TV Boxes sem Widevine: combina ANDROID_ID (único por aparelho) com o hardware
+        // evitando colisão de MAC entre TV Boxes idênticas do mesmo modelo/lote
+        val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("9774d56d682e549c", ignoreCase = true) }
+
         val hwFingerprint = listOf(
             Build.BRAND,
             Build.MANUFACTURER,
@@ -72,13 +77,15 @@ object DeviceIdentity {
             Build.FINGERPRINT
         ).joinToString("|").trim()
 
+        if (!androidId.isNullOrBlank()) {
+            return "AID_${androidId}_HW_$hwFingerprint"
+        }
+
         if (hwFingerprint.replace("|", "").isNotBlank()) {
             return "HW_$hwFingerprint"
         }
 
-        // 3) Último recurso: ANDROID_ID
-        val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-        return "AID_${androidId ?: "NOTAH_DEFAULT"}"
+        return "UUID_${UUID.randomUUID()}"
     }
 
     @Suppress("DEPRECATION")

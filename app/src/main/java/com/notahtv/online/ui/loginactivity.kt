@@ -124,13 +124,20 @@ class LoginActivity : AppCompatActivity() {
         userOverride: String? = null,
         passOverride: String? = null,
         preferredDns: String = "",
-        playlistName: String = "Lista Principal"
+        playlistName: String = "Lista Principal",
+        fallbackM3uUrl: String = ""
     ) {
         val user = (userOverride ?: binding.etUsername.text.toString()).trim()
         val pass = (passOverride ?: binding.etPassword.text.toString()).trim()
         val cleanDns = normalizeDns(preferredDns)
 
         if (user.isEmpty() || pass.isEmpty()) {
+            if (fallbackM3uUrl.isNotBlank()) {
+                CatalogCache.clear()
+                session.saveM3uSession(fallbackM3uUrl, playlistName)
+                goToHome()
+                return
+            }
             showError("Informe usuário e senha para continuar.")
             return
         }
@@ -154,6 +161,11 @@ class LoginActivity : AppCompatActivity() {
                     playlistName = playlistName
                 )
                 goToHome()
+            } else if (fallbackM3uUrl.isNotBlank()) {
+                // Fallback seguro: se o servidor não respondeu na API Xtream, abre direto como M3U
+                CatalogCache.clear()
+                session.saveM3uSession(fallbackM3uUrl, playlistName)
+                goToHome()
             } else {
                 showError(result.errorMessage.ifBlank { "Falha ao autenticar." })
             }
@@ -161,15 +173,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun normalizeDns(raw: String): String {
-        val trimmed = raw.trim().trimEnd('/')
-        if (trimmed.isBlank()) return ""
-        return if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true)
-        ) {
-            trimmed
-        } else {
-            "http://$trimmed"
-        }
+        return DnsConfig.normalizeDns(raw)
     }
 
     private fun syncByMac() {
@@ -178,6 +182,11 @@ class LoginActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val resp = PanelApi.fetchPlaylistsByMac(deviceMac)
+            // Aplica e salva imediatamente os DNS atualizados retornados pelo painel
+            if (resp.config != null) {
+                DnsConfig.applyRemoteConfig(this@LoginActivity, resp.config)
+                applyRemoteBranding()
+            }
             setLoading(false)
 
             if (!resp.ok) {
@@ -228,18 +237,25 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun activateM3uOrUpgradeToXtream(m3uUrl: String, playlistName: String) {
-        val extracted = M3uParser.extractXtreamCredentials(m3uUrl)
-        if (extracted != null) {
-            attemptXtreamLogin(
-                userOverride = extracted.username,
-                passOverride = extracted.password,
-                preferredDns = extracted.dns,
-                playlistName = playlistName
-            )
-        } else {
-            CatalogCache.clear()
-            session.saveM3uSession(m3uUrl, playlistName)
-            goToHome()
+        setLoading(true)
+        binding.tvError.visibility = View.GONE
+        lifecycleScope.launch {
+            val resolvedUrl = M3uParser.resolveFinalUrl(m3uUrl)
+            val extracted = M3uParser.extractXtreamCredentials(resolvedUrl)
+            setLoading(false)
+            if (extracted != null) {
+                attemptXtreamLogin(
+                    userOverride = extracted.username,
+                    passOverride = extracted.password,
+                    preferredDns = extracted.dns,
+                    playlistName = playlistName,
+                    fallbackM3uUrl = resolvedUrl
+                )
+            } else {
+                CatalogCache.clear()
+                session.saveM3uSession(resolvedUrl, playlistName)
+                goToHome()
+            }
         }
     }
 

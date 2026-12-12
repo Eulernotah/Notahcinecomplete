@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
@@ -12,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.notahtv.online.data.WatchHistoryManager
@@ -33,10 +35,14 @@ class PlayerActivity : AppCompatActivity() {
     private var playlistTitles: ArrayList<String> = arrayListOf()
     private var playlistIndex: Int = 0
     private var retryCount: Int = 0
+    private var triedAltLiveFormat: Boolean = false
 
     private val hideHandler = Handler(Looper.getMainLooper())
     private val hideHeaderRunnable = Runnable {
         binding.overlayHeader.visibility = View.GONE
+    }
+    private val retryRunnable = Runnable {
+        playCurrentUrl()
     }
     private val saveProgressRunnable = object : Runnable {
         override fun run() {
@@ -47,6 +53,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -95,8 +102,14 @@ class PlayerActivity : AppCompatActivity() {
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
             .setDataSourceFactory(httpFactory)
 
+        // Buffer otimizado para IPTV: abertura rápida (1,5s) e boa reserva contra oscilações no Wi-Fi
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 45_000, 1_500, 3_000)
+            .build()
+
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             .build()
 
         binding.playerView.player = exo
@@ -122,11 +135,20 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                hideHandler.removeCallbacks(retryRunnable)
                 if (retryCount < 3) {
                     retryCount++
+                    // Em TV ao vivo, tenta alternar automaticamente entre .m3u8 e .ts na 2ª tentativa
+                    if (isLive && retryCount == 2 && !triedAltLiveFormat) {
+                        val alt = toggleLiveExtension(streamUrl)
+                        if (alt != null) {
+                            triedAltLiveFormat = true
+                            streamUrl = alt
+                        }
+                    }
                     binding.tvPlayerStatus.text = "Reconectando ($retryCount/3)..."
                     showHeaderTemporarily()
-                    hideHandler.postDelayed({ playCurrentUrl() }, 2000)
+                    hideHandler.postDelayed(retryRunnable, 2000)
                 } else {
                     binding.tvPlayerStatus.text = "Erro ao reproduzir"
                     binding.overlayHeader.visibility = View.VISIBLE
@@ -176,13 +198,23 @@ class PlayerActivity : AppCompatActivity() {
         hideHandler.postDelayed(hideHeaderRunnable, 4500)
     }
 
+    private fun toggleLiveExtension(url: String): String? {
+        return when {
+            url.endsWith(".m3u8", ignoreCase = true) -> url.dropLast(5) + ".ts"
+            url.endsWith(".ts", ignoreCase = true) -> url.dropLast(3) + ".m3u8"
+            else -> null
+        }
+    }
+
     private fun switchChannel(delta: Int) {
         if (!isLive || playlistUrls.isEmpty()) return
+        hideHandler.removeCallbacks(retryRunnable)
         val size = playlistUrls.size
         playlistIndex = (playlistIndex + delta + size) % size
         streamUrl = playlistUrls[playlistIndex]
         streamTitle = playlistTitles.getOrElse(playlistIndex) { "Canal ${playlistIndex + 1}" }
         retryCount = 0
+        triedAltLiveFormat = false
         playCurrentUrl()
     }
 

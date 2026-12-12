@@ -36,16 +36,22 @@ object DnsConfig {
 
     val FALLBACK_DNS_LIST: List<String> = listOf(
         "http://dns2.ppblack.com",
-        "http://dns.pulseblack.cc",
-        "http://dns.pulsepp.com"
+        "http://dns.pulsepp.com",
+        "http://connstar.xyz"
     )
 
-    // Timeout curto para nunca travar a abertura do aplicativo
+    // DNS desativados filtrados mesmo se vierem do cache antigo ou do painel remoto
+    private val BLOCKED_DNS_HOSTS: Set<String> = setOf(
+        "dns.pulseblack.cc"
+    )
+
+    // Timeout equilibrado para suportar cold-start do Google Apps Script em TV Boxes
     private val client = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val gson = Gson()
@@ -63,20 +69,54 @@ object DnsConfig {
             if (!raw.isNullOrBlank()) {
                 val parsed = gson.fromJson(raw, PanelConfigData::class.java)
                 if (parsed != null && parsed.dnsList.isNotEmpty()) {
-                    cachedConfig = parsed
+                    cachedConfig = sanitizeConfig(parsed)
                 }
             }
         } catch (_: Exception) {}
     }
 
+    fun isBlockedDns(url: String): Boolean {
+        val low = url.trim().lowercase()
+        return BLOCKED_DNS_HOSTS.any { low.contains(it) }
+    }
+
     fun normalizeDns(raw: String): String {
         val trimmed = raw.trim().trimEnd('/')
         if (trimmed.isBlank()) return ""
-        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
             trimmed
         } else {
             "http://$trimmed"
         }
+        return if (isBlockedDns(withScheme)) "" else withScheme
+    }
+
+    private fun sanitizeConfig(cfg: PanelConfigData): PanelConfigData {
+        val combined = LinkedHashSet<String>()
+        cfg.dnsList.forEach { u ->
+            val norm = normalizeDns(u)
+            if (norm.isNotBlank()) combined.add(norm)
+        }
+        FALLBACK_DNS_LIST.forEach { u ->
+            val norm = normalizeDns(u)
+            if (norm.isNotBlank()) combined.add(norm)
+        }
+        return cfg.copy(dnsList = combined.toList())
+    }
+
+    fun applyRemoteConfig(context: Context?, cfg: PanelConfigData?): PanelConfigData {
+        if (cfg == null) return cachedConfig
+        val updated = sanitizeConfig(cfg)
+        cachedConfig = updated
+        try {
+            context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                ?.edit()
+                ?.putString(KEY_JSON, gson.toJson(updated))
+                ?.apply()
+        } catch (_: Exception) {}
+        return updated
     }
 
     suspend fun loadPanelConfig(context: Context? = null, forceRefresh: Boolean = false): PanelConfigData =
@@ -96,22 +136,7 @@ object DnsConfig {
                         val envelope = gson.fromJson(body, PanelConfigEnvelope::class.java)
                         val cfg = envelope?.config
                         if (envelope?.ok == true && cfg != null) {
-                            val combined = LinkedHashSet<String>()
-                            cfg.dnsList.forEach { u ->
-                                val norm = normalizeDns(u)
-                                if (norm.isNotBlank()) combined.add(norm)
-                            }
-                            FALLBACK_DNS_LIST.forEach { u ->
-                                val norm = normalizeDns(u)
-                                if (norm.isNotBlank()) combined.add(norm)
-                            }
-                            val updated = cfg.copy(dnsList = combined.toList())
-                            cachedConfig = updated
-                            context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                                ?.edit()
-                                ?.putString(KEY_JSON, gson.toJson(updated))
-                                ?.apply()
-                            return@withContext updated
+                            return@withContext applyRemoteConfig(context, cfg)
                         }
                     }
                 }

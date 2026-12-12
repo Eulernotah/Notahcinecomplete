@@ -34,6 +34,51 @@ object M3uParser {
     private val logoRegex = Regex("""tvg-logo="([^"]*)"""")
     private val groupRegex = Regex("""group-title="([^"]*)"""")
 
+    private val redirectClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    private const val IPTV_USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
+    /**
+     * Resolve links M3U encurtados (ex: bit.ly, tinyurl) seguindo redirecionamentos HTTP
+     * sem baixar o conteúdo da playlist, permitindo detectar credenciais Xtream reais.
+     */
+    suspend fun resolveFinalUrl(m3uUrl: String): String = withContext(Dispatchers.IO) {
+        val clean = m3uUrl.trim()
+        if (extractXtreamCredentials(clean) != null) return@withContext clean
+        try {
+            val req = Request.Builder()
+                .url(clean)
+                .header("User-Agent", IPTV_USER_AGENT)
+                .head()
+                .build()
+            redirectClient.newCall(req).execute().use { resp ->
+                val resolved = resp.request.url.toString()
+                if (resolved.isNotBlank()) return@withContext resolved
+            }
+        } catch (_: Exception) {
+            // Alguns servidores IPTV não aceitam HEAD; tenta GET abortando a leitura imediatamente
+            try {
+                val req = Request.Builder()
+                    .url(clean)
+                    .header("User-Agent", IPTV_USER_AGENT)
+                    .get()
+                    .build()
+                redirectClient.newCall(req).execute().use { resp ->
+                    val resolved = resp.request.url.toString()
+                    if (resolved.isNotBlank()) return@withContext resolved
+                }
+            } catch (_: Exception) {
+            }
+        }
+        clean
+    }
+
     /**
      * Detecta automaticamente se o link M3U é de um servidor Xtream Codes
      * (ex: http://servidor.com/get.php?username=XXX&password=YYY&type=m3u_plus)
@@ -64,7 +109,7 @@ object M3uParser {
             try {
                 val req = Request.Builder()
                     .url(m3uUrl)
-                    .header("User-Agent", "NotahTVOnline/5.0 (AndroidTV)")
+                    .header("User-Agent", IPTV_USER_AGENT)
                     .get()
                     .build()
 

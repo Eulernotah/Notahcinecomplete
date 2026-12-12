@@ -2109,6 +2109,9 @@ class HomeActivity : AppCompatActivity() {
         Toast.makeText(this, "Buscando listas do MAC...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val resp = PanelApi.fetchPlaylistsByMac(mac)
+            if (resp.config != null) {
+                DnsConfig.applyRemoteConfig(this@HomeActivity, resp.config)
+            }
             val list = if (resp.ok && resp.playlists.isNotEmpty()) {
                 session.savePlaylistsCache(resp.playlists)
                 resp.playlists

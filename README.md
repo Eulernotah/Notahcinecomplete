@@ -5,10 +5,10 @@ Aplicativo nativo Android (Kotlin + Media3 ExoPlayer) personalizado com a identi
 ## O que já vem pronto no projeto
 
 - **Identidade visual aplicada:** logo oficial na tela de Splash e Login, ícones de aplicativo em todas as resoluções (`mdpi` a `xxxhdpi`) e banner oficial de Android TV / TV Box (`320×180`).
-- **3 DNS configurados com failover automático** em `app/src/main/java/com/notahtv/online/config/DnsConfig.kt`:
+- **DNS configurados com failover automático** em `app/src/main/java/com/notahtv/online/config/DnsConfig.kt`:
   - `http://dns2.ppblack.com`
-  - `http://dns.pulseblack.cc`
   - `http://dns.pulsepp.com`
+  - `http://connstar.xyz`
 - **DNS remoto opcional:** se quiser trocar de DNS no futuro sem gerar novo APK, hospede o arquivo `dns-config.example.json` (no GitHub Raw, Cloudflare Pages ou seu servidor) e cole o link na constante `REMOTE_DNS_URL` em `DnsConfig.kt`.
 - **Navegação por controle remoto (D-pad) e toque:** foco visual em laranja/dourado para TV Box, Android TV, Firestick e celulares/tablets.
 - **Módulos completos (API Xtream Codes):** Login com verificação de validade, TV ao Vivo com categorias e busca, Filmes (VOD), Séries com temporadas/episódios e Player ExoPlayer em tela cheia com reconexão automática e troca de canal pelas setas Cima/Baixo do controle.
