@@ -275,7 +275,10 @@ object AppSettingsManager {
         resumeMs: Long = 0L,
         playlistUrls: ArrayList<String>? = null,
         playlistTitles: ArrayList<String>? = null,
-        playlistIndex: Int = 0
+        playlistIndex: Int = 0,
+        playlistIds: ArrayList<String>? = null,
+        seriesId: Int = 0,
+        episodeId: String = ""
     ) {
         val mode = getPlayerMode(context)
         if (mode != PLAYER_INTERNAL) {
@@ -294,10 +297,15 @@ object AppSettingsManager {
             putExtra(PlayerActivity.EXTRA_POSTER, posterUrl)
             putExtra(PlayerActivity.EXTRA_IS_LIVE, isLive)
             if (resumeMs > 0L) putExtra(PlayerActivity.EXTRA_RESUME_MS, resumeMs)
+            if (seriesId > 0) putExtra(PlayerActivity.EXTRA_SERIES_ID, seriesId)
+            if (episodeId.isNotBlank()) putExtra(PlayerActivity.EXTRA_EPISODE_ID, episodeId)
             if (playlistUrls != null && playlistTitles != null) {
                 putStringArrayListExtra(PlayerActivity.EXTRA_PLAYLIST_URLS, playlistUrls)
                 putStringArrayListExtra(PlayerActivity.EXTRA_PLAYLIST_TITLES, playlistTitles)
                 putExtra(PlayerActivity.EXTRA_PLAYLIST_INDEX, playlistIndex)
+            }
+            if (playlistIds != null) {
+                putStringArrayListExtra(PlayerActivity.EXTRA_PLAYLIST_IDS, playlistIds)
             }
         }
         context.startActivity(intent)

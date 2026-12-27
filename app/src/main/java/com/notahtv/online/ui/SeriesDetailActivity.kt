@@ -59,6 +59,9 @@ class SeriesDetailActivity : AppCompatActivity() {
 
     private var seasonEntries: List<Pair<String, () -> Unit>> = emptyList()
     private var activeSeasonIndex: Int = 0
+    private var allEpisodeUrls: ArrayList<String> = arrayListOf()
+    private var allEpisodeTitles: ArrayList<String> = arrayListOf()
+    private var allEpisodeIds: ArrayList<String> = arrayListOf()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,13 +103,20 @@ class SeriesDetailActivity : AppCompatActivity() {
             val user = session.getUsername().orEmpty()
             val pass = session.getPassword().orEmpty()
             val url = XtreamApi.buildSeriesEpisodeUrl(dns, user, pass, ep.id, ep.containerExtension)
+            val epIdx = allEpisodeIds.indexOf(ep.id).coerceAtLeast(0)
 
             AppSettingsManager.openVideo(
                 context = this,
                 url = url,
                 title = "$seriesTitle - T${ep.season}E${ep.episodeNum}",
                 posterUrl = seriesCover,
-                isLive = false
+                isLive = false,
+                playlistUrls = if (allEpisodeUrls.isNotEmpty()) allEpisodeUrls else null,
+                playlistTitles = if (allEpisodeTitles.isNotEmpty()) allEpisodeTitles else null,
+                playlistIndex = epIdx,
+                playlistIds = if (allEpisodeIds.isNotEmpty()) allEpisodeIds else null,
+                seriesId = seriesId,
+                episodeId = ep.id
             )
         }
 
@@ -439,6 +449,19 @@ class SeriesDetailActivity : AppCompatActivity() {
             val sortedMap = info?.episodes
                 ?.toSortedMap(compareBy { it.toIntOrNull() ?: 999 })
                 ?: emptyMap()
+
+            allEpisodeUrls = arrayListOf()
+            allEpisodeTitles = arrayListOf()
+            allEpisodeIds = arrayListOf()
+            sortedMap.forEach { (key, eps) ->
+                val seasonNum = key.toIntOrNull() ?: 1
+                eps.forEach { ep ->
+                    val sNum = if (ep.season > 0) ep.season else seasonNum
+                    allEpisodeUrls.add(XtreamApi.buildSeriesEpisodeUrl(dns, user, pass, ep.id, ep.containerExtension))
+                    allEpisodeTitles.add("$seriesTitle - T${sNum}E${ep.episodeNum}")
+                    allEpisodeIds.add(ep.id)
+                }
+            }
 
             seasonEntries = sortedMap.entries.map { (key, eps) ->
                 val label = "Temporada $key"

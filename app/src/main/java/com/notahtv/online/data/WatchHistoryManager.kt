@@ -11,7 +11,9 @@ data class WatchHistoryItem(
     val isLive: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val seriesId: Int = 0,
+    val episodeId: String = ""
 )
 
 object WatchHistoryManager {
@@ -58,11 +60,17 @@ object WatchHistoryManager {
         posterUrl: String,
         isLive: Boolean,
         positionMs: Long,
-        durationMs: Long
+        durationMs: Long,
+        seriesId: Int = 0,
+        episodeId: String = ""
     ) {
         if (url.isBlank() || title.isBlank()) return
         val current = getHistory(context).toMutableList()
         val newSeriesKey = extractSeriesKey(title, url, isLive)
+
+        val prevMatch = current.firstOrNull { it.url == url }
+        val resolvedSeriesId = if (seriesId > 0) seriesId else (prevMatch?.seriesId ?: 0)
+        val resolvedEpisodeId = if (episodeId.isNotBlank()) episodeId else (prevMatch?.episodeId.orEmpty())
 
         current.removeAll { existing ->
             existing.url == url ||
@@ -85,7 +93,9 @@ object WatchHistoryManager {
                 isLive = isLive,
                 positionMs = cleanPos,
                 durationMs = durationMs.coerceAtLeast(0L),
-                updatedAt = System.currentTimeMillis()
+                updatedAt = System.currentTimeMillis(),
+                seriesId = resolvedSeriesId,
+                episodeId = resolvedEpisodeId
             )
         )
 
