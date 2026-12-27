@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -29,6 +32,8 @@ jobs:
           if [ -f "NotahCineEdition/build.gradle.kts" ]; then
             cd NotahCineEdition
           fi
+          APP_VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)"/\1/')
+          echo "APP_VER=$APP_VER" >> "$GITHUB_ENV"
           gradle assembleDebug --stacktrace
 
       - name: Publicar APK para download
@@ -37,3 +42,12 @@ jobs:
           name: NotahCineTV-v3-Intro-APK
           path: "**/app/build/outputs/apk/debug/app-debug.apk"
           retention-days: 30
+
+      - name: Publicar GitHub Release (Atualização Automática)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VER }}
+          name: NOTAH CINE TV Android v${{ env.APP_VER }}
+          body: Atualização automática do NOTAH CINE TV para Android e Android TV (v${{ env.APP_VER }}).
+          files: "**/app/build/outputs/apk/debug/app-debug.apk"
+          make_latest: "true"

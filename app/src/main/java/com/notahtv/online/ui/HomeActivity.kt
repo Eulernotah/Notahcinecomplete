@@ -29,6 +29,7 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.notahtv.online.R
 import com.notahtv.online.config.DnsConfig
 import com.notahtv.online.data.AppSettingsManager
+import com.notahtv.online.data.AppUpdateManager
 import com.notahtv.online.data.CatalogCache
 import com.notahtv.online.data.DeviceIdentity
 import com.notahtv.online.data.M3uParser
@@ -198,6 +199,7 @@ class HomeActivity : AppCompatActivity() {
         applyRemoteBranding()
         updateHeaderInfo()
         attachSettingsHeaderButton()
+        AppUpdateManager.checkForUpdate(this, silent = true)
         binding.tabHome.isSelected = true
 
         (binding.tabHome.parent as? ViewGroup)?.apply {
